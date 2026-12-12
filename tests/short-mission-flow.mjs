@@ -145,3 +145,157 @@ test('other objectives cannot finish a mission or leak into its progress', () =>
     assert.equal(mission.state.shieldBroken, false);
   }
 });
+
+const { ShortMissionStore } = loadTs('ShortMissionStore', { './ShortMission': core });
+const campaign = new Map([
+  ['ofeliya_run_checkpoint_v1', '{"untouched":1}'],
+  ['ofeliya_save_v1', '{"runs":12,"bestKills":321}'],
+  ['ofeliya_daily_history_v1', '{"streak":7}'],
+  ['ofeliya.collection.v1', '{"selectedSkinId":"default"}'],
+  ['ofeliya.quests.v1', '{"daily":2}'],
+  ['ofeliya.season-quests.v1', '{"season":10}'],
+  ['ofeliya.meta.v1', '{"rna":200}'],
+]);
+
+function memoryStorage() {
+  const data = new Map(campaign);
+  const writes = [];
+  return {
+    data, writes,
+    getItem(key) { return data.get(key) ?? null; },
+    setItem(key, value) { writes.push(key); data.set(key, value); },
+    removeItem(key) { writes.push(key); data.delete(key); },
+  };
+}
+
+function win(id, time = 120_000) {
+  return step(new ShortMission(id), time, objectives[id]);
+}
+
+for (const { id } of SHORT_MISSIONS) {
+  test(id + ': only a confirmed win is written, once per run even after reopening', () => {
+    const storage = memoryStorage();
+    const store = new ShortMissionStore(storage);
+    assert.equal(store.read(id), null);
+    assert.equal(store.recordWin('run-1', new ShortMission(id).state), 'ignored');
+    assert.equal(store.recordWin('run-1', step(new ShortMission(id), 1, { hp: 0 })), 'ignored');
+    assert.equal(store.recordWin('', win(id)), 'ignored');
+    assert.equal(storage.writes.length, 0);
+    const won = win(id);
+    assert.equal(store.recordWin('run-1', won), 'saved');
+    assert.equal(store.recordWin('run-1', won), 'duplicate');
+    const reopened = new ShortMissionStore(storage);
+    assert.deepEqual(reopened.read(id), { wins: 1, bestTimeMs: 120_000 });
+    assert.equal(reopened.recordWin('run-1', won), 'duplicate');
+    assert.equal(storage.writes.length, 1);
+    assert.equal(reopened.recordWin('run-2', won), 'saved');
+    assert.equal(store.recordWin('run-1', won), 'duplicate');
+    assert.equal(storage.writes.length, 2);
+    assert.deepEqual(store.read(id), { wins: 2, bestTimeMs: 120_000 });
+  });
+}
+
+test('RNA and shield keep the fastest time across distinct attempts, including reload', () => {
+  for (const id of ['rna', 'shield']) {
+    const storage = memoryStorage();
+    const store = new ShortMissionStore(storage);
+    for (const ms of [24000.25, 17000.5, 30000]) {
+      assert.equal(store.recordWin('win-' + ms, win(id, ms)), 'saved');
+    }
+    assert.deepEqual(new ShortMissionStore(storage).read(id), { wins: 3, bestTimeMs: 17000.5 });
+    assert.equal(store.recordWin('timeout', step(new ShortMission(id), 250_000)), 'ignored');
+    assert.equal(storage.writes.length, 3);
+  }
+});
+
+test('different mission keys survive selective clearing, campaign storage remains byte-identical', () => {
+  const storage = memoryStorage();
+  const store = new ShortMissionStore(storage);
+  for (const { id } of SHORT_MISSIONS) store.recordWin('run-' + id, win(id));
+  assert.equal(new Set(storage.writes).size, 3);
+  assert.equal(store.clear('rna'), true);
+  const reopened = new ShortMissionStore(storage);
+  assert.equal(reopened.read('rna'), null);
+  assert.equal(reopened.read('shield').wins, 1);
+  assert.equal(reopened.read('survive').wins, 1);
+  assert.equal(reopened.clear('shield'), true);
+  assert.equal(reopened.clear('survive'), true);
+  assert.deepEqual(storage.data, campaign);
+  assert.ok(storage.writes.every(key => !campaign.has(key)));
+});
+
+test('missing, malformed and impossible stored results are not treated as completions', () => {
+  const storage = memoryStorage();
+  const store = new ShortMissionStore(storage);
+  store.recordWin('one', win('rna'));
+  const key = storage.writes[0];
+  for (const raw of ['{', 'null', '42', '{}', '[]', '{"bestTimeMs":123}',
+    '{"runIds":["a","a"],"bestTimeMs":123}', '{"runIds":["bad"],"bestTimeMs":0}',
+    '{"runIds":["bad"],"bestTimeMs":180001}', '{"runIds":[null],"bestTimeMs":100}']) {
+    storage.data.set(key, raw);
+    assert.equal(store.read('rna'), null);
+  }
+  assert.equal(store.recordWin('new', win('rna')), 'saved');
+  assert.equal(store.read('rna').wins, 1);
+  assert.equal(store.read('campaign'), null);
+  assert.equal(store.clear('campaign'), false);
+});
+
+test('a blocked or full store does not claim a save or consume the run ID', () => {
+  const storage = memoryStorage();
+  const blocked = () => { throw new Error('unavailable'); };
+  for (const broken of [null, { getItem: blocked, setItem: blocked, removeItem: blocked }]) {
+    const store = new ShortMissionStore(broken);
+    assert.equal(store.read('shield'), null);
+    assert.equal(store.recordWin('id', win('shield')), 'unavailable');
+    assert.equal(store.clear('shield'), false);
+  }
+  const store = new ShortMissionStore(storage);
+  const set = storage.setItem;
+  storage.setItem = blocked;
+  assert.equal(store.recordWin('retry', win('rna')), 'unavailable');
+  assert.equal(store.read('rna'), null);
+  storage.setItem = set;
+  assert.equal(store.recordWin('retry', win('rna')), 'saved');
+  assert.deepEqual(store.read('rna'), { wins: 1, bestTimeMs: 120_000 });
+});
+
+test('silent storage refusal and a blocked read can never confirm or replace a previous save', () => {
+  const storage = memoryStorage();
+  const store = new ShortMissionStore(storage);
+  assert.equal(store.recordWin('first', win('shield')), 'saved');
+  const get = storage.getItem;
+  storage.getItem = () => { throw new Error('cannot read'); };
+  assert.equal(store.recordWin('second', win('shield')), 'unavailable');
+  assert.equal(storage.writes.length, 1);
+  storage.getItem = get;
+  storage.setItem = () => {};
+  assert.equal(store.recordWin('second', win('shield')), 'unavailable');
+  assert.deepEqual(store.read('shield'), { wins: 1, bestTimeMs: 120_000 });
+});
+
+test('the browser may deny access before even returning localStorage', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true, get() { throw new Error('blocked'); },
+    });
+    const store = new ShortMissionStore();
+    assert.equal(store.read('survive'), null);
+    assert.equal(store.recordWin('blocked', win('survive')), 'unavailable');
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('only the three newly registered mission keys are written', () => {
+  const { STORAGE_KEYS } = loadTs('../storageKeys');
+  const storage = memoryStorage();
+  const store = new ShortMissionStore(storage);
+  for (const { id } of SHORT_MISSIONS) store.recordWin('test-' + id, win(id));
+  assert.equal(storage.writes.length, 3);
+  for (const key of storage.writes) {
+    assert.equal(STORAGE_KEYS[key]?.owner, 'src/game/missions/ShortMissionStore.ts');
+  }
+});
