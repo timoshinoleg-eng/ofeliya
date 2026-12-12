@@ -27,6 +27,12 @@ const objectives = {
   shield: { markedShieldBroken: true, markedTargetDefeated: true },
 };
 
+function prime(mission) {
+  if (mission.state.missionId !== 'shield') return;
+  step(mission, 1, { activatedSite: 1 });
+  step(mission, 1, { activatedSite: 2 });
+}
+
 function step(mission, activeDeltaMs, events = {}) {
   return mission.advance({ activeDeltaMs, hp: 1, ...events });
 }
@@ -65,7 +71,8 @@ for (const { id, limitMs } of SHORT_MISSIONS) {
 
   test(id + ': success at the exact deadline is immutable, retry is a new instance', () => {
     const mission = new ShortMission(id);
-    assert.equal(step(mission, limitMs - 1).status, 'playing');
+    prime(mission);
+    assert.equal(step(mission, mission.state.remainingMs - 1).status, 'playing');
     const result = step(mission, 1, objectives[id]);
     assert.ok(Object.isFrozen(result));
     assert.equal(result.status, 'won');
@@ -80,7 +87,8 @@ for (const { id, limitMs } of SHORT_MISSIONS) {
   test(id + ': death beats success both early and at the exact deadline; no late callbacks', () => {
     for (const time of [42, limitMs]) {
       const mission = new ShortMission(id);
-      const result = step(mission, time, { ...objectives[id], hp: 0 });
+      prime(mission);
+      const result = step(mission, time - mission.state.elapsedMs, { ...objectives[id], hp: 0 });
       assert.equal(result.status, 'lost');
       assert.equal(result.reason, 'death');
       assert.equal(step(mission, limitMs, objectives[id]), result);
@@ -125,7 +133,8 @@ test('RNA is incremental; an early visit to the exit is not a win or a sticky ex
 
 test('a defeated target alone cannot win; a lysis break must precede or coincide with defeat', () => {
   const mission = new ShortMission('shield');
-  assert.equal(step(mission, 10, { markedTargetDefeated: true }).status, 'playing');
+  prime(mission);
+  assert.equal(step(mission, 8, { markedTargetDefeated: true }).status, 'playing');
   const broken = step(mission, 20, { markedShieldBroken: true });
   assert.equal(broken.shieldBroken, true);
   assert.equal(broken.status, 'playing');
@@ -169,7 +178,9 @@ function memoryStorage() {
 }
 
 function win(id, time = 120_000) {
-  return step(new ShortMission(id), time, objectives[id]);
+  const mission = new ShortMission(id);
+  prime(mission);
+  return step(mission, time - mission.state.elapsedMs, objectives[id]);
 }
 
 for (const { id } of SHORT_MISSIONS) {
@@ -297,5 +308,72 @@ test('only the three newly registered mission keys are written', () => {
   assert.equal(storage.writes.length, 3);
   for (const key of storage.writes) {
     assert.equal(STORAGE_KEYS[key]?.owner, 'src/game/missions/ShortMissionStore.ts');
+  }
+});
+
+test('shield ignores ordinary, invalid and duplicate cells, in either order, even with stale hit events', () => {
+  for (const [a,b] of [[1,2],[2,1]]) {
+    const m = new ShortMission('shield');
+    const finish = objectives.shield;
+    for (const invalid of [0, -1, 3, 1.1, null, true, '1', undefined]) {
+      const early = step(m, 1, {activatedSite: invalid, ...finish});
+      assert.equal(early.activatedMask, 0);
+      assert.equal(early.shieldBroken, false);
+      assert.equal(early.status, 'playing');
+    }
+    for (const site of [a, a, a]) {
+      const state = step(m, 2, {activatedSite: site, ...finish});
+      assert.equal(state.activatedMask, a);
+      assert.equal(state.status, 'playing');
+    }
+    const one = m.state;
+    assert.equal(step(m, 0, {activatedSite: b, hp: 0}), one);
+    assert.equal(step(m, 2, {activatedSite: b, ...finish}).activatedMask, 3);
+    assert.equal(m.state.shieldBroken, false, 'the second marked cell cannot burst a target which does not yet exist');
+    assert.equal(step(m, 2, {markedTargetDefeated: true}).status, 'playing');
+    assert.equal(step(m, 2, {markedShieldBroken: true}).status, 'playing');
+    assert.equal(step(m, 2, {markedTargetDefeated: true}).status, 'won');
+    assert.equal(new ShortMission('shield').state.activatedMask, 0);
+  }
+});
+test('a second cell, a shield break alone or a late kill can never grant a win at expiry', () => {
+  for (const [first, last] of [[1, {activatedSite:2,...objectives.shield}],[2,{markedShieldBroken:true}]]) {
+    const m = new ShortMission('shield');
+    for (let activatedSite=1; activatedSite<=first; activatedSite++) step(m,1,{activatedSite});
+    assert.equal(step(m,m.state.remainingMs,last).reason,'timeout');
+    assert.equal(step(m,1,objectives.shield).status,'lost');
+  }
+  const m = new ShortMission('shield');
+  prime(m);
+  step(m,m.state.remainingMs - 1,{markedShieldBroken:true});
+  assert.equal(step(m,1.01,{markedTargetDefeated:true}).reason,'timeout');
+  for (const id of ['rna','survive']) {
+    const other = new ShortMission(id);
+    assert.equal(step(other,12,{activatedSite:1}).activatedMask,0);
+  }
+});
+
+test('sites are separated in the open world and require a real approach at maximum start speed', () => {
+  const p={x:-123.25,y:55.5};
+  for (const seed of ['abc','987654321','short-mission-qa-20261213']) {
+    const sites=core.shieldSites(p,seed);
+    assert.deepEqual(sites,core.shieldSites(p,seed));
+    const [a,b] = sites;
+    const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    for(const site of sites) assert.ok(dist(p,site)>900 && dist(p,site)<1400);
+    assert.ok(dist(a,b)>1300);
+    assert.ok((Math.min(dist(p,a),dist(p,b))+dist(a,b)-3*58) / 194.4 + 2*1.25 > 13);
+  }
+});
+test('RNA exit is a bounded maneuver rather than the old 115px straight route, including at rest', () => {
+  const p={x:2430.5, y:-1034.2};
+  for (const [x,y] of [[0,0],[43,0],[0,-180],[-10,134],[-150,-150],[170,140]]) {
+    const v={x,y};
+    const exit = core.exitPoint(p,v,'seed1');
+    assert.deepEqual(exit,core.exitPoint(p,v,'seed1'));
+    const dx=exit.x-p.x, dy=exit.y-p.y;
+    assert.ok(Math.hypot(dx,dy)>=450 && Math.hypot(dx,dy)<=600);
+    assert.ok(dx*x+dy*y>=0, 'no reverse route');
+    assert.ok((dx*x+dy*y)<=0.72*Math.hypot(x,y)*Math.hypot(dx,dy), 'not just autowalk');
   }
 });

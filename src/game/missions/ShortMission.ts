@@ -16,6 +16,8 @@ export interface ShortMissionFrame {
   rnaGained?: number;
   /** Current occupancy, not a latched visit to the exit. */
   exitReached?: boolean;
+  /** Site identity, not a count. Only a marked host-cell lysis can supply this. */
+  activatedSite?: 1 | 2;
   /** True only for a confirmed lysis break on the marked target. */
   markedShieldBroken?: boolean;
   markedTargetDefeated?: boolean;
@@ -28,6 +30,8 @@ export interface ShortMissionState {
   readonly elapsedMs: number;
   readonly remainingMs: number;
   readonly rna: number;
+  /** Two independent bits: 0 = none, 1 / 2 = one site, 3 = both. */
+  readonly activatedMask: number;
   readonly shieldBroken: boolean;
 }
 
@@ -42,7 +46,7 @@ export class ShortMission {
     this.definition = definition;
     this.current = Object.freeze({
       missionId, status: 'playing', reason: null,
-      elapsedMs: 0, remainingMs: definition.limitMs, rna: 0, shieldBroken: false,
+      elapsedMs: 0, remainingMs: definition.limitMs, rna: 0, activatedMask: 0, shieldBroken: false,
     });
   }
 
@@ -60,6 +64,7 @@ export class ShortMission {
     const end = previous.elapsedMs + activeDeltaMs;
     const elapsedMs = Math.min(end, def.limitMs);
     let rna = previous.rna;
+    let activatedMask = previous.activatedMask;
     let shieldBroken = previous.shieldBroken;
 
     // Survival is decided at the deadline even when a frame straddles it.
@@ -70,8 +75,14 @@ export class ShortMission {
         if (Number.isSafeInteger(rnaGained) && rnaGained > 0) rna += rnaGained;
         completed = rna >= def.rnaTarget && frame.exitReached === true;
       } else if (def.id === 'shield') {
-        shieldBroken ||= frame.markedShieldBroken === true;
-        completed = shieldBroken && frame.markedTargetDefeated === true;
+        if (activatedMask !== 3) {
+          if (frame.activatedSite === 1 || frame.activatedSite === 2) activatedMask |= frame.activatedSite;
+          // The pursuer can only appear after this frame. Never credit a stale hit
+          // or break its shield with the burst that finished the second site.
+        } else {
+          shieldBroken ||= frame.markedShieldBroken === true;
+          completed = shieldBroken && frame.markedTargetDefeated === true;
+        }
       }
     }
 
@@ -79,8 +90,36 @@ export class ShortMission {
     this.current = Object.freeze({
       missionId: def.id,
       status: reason === null ? 'playing' : reason === 'completed' ? 'won' : 'lost',
-      reason, elapsedMs, remainingMs: def.limitMs - elapsedMs, rna, shieldBroken,
+      reason, elapsedMs, remainingMs: def.limitMs - elapsedMs, rna, activatedMask, shieldBroken,
     });
     return this.current;
   }
+}
+
+interface Point { x: number; y: number }
+
+// The playfield scrolls freely; these offsets are world coordinates, not CSS
+// viewport edges. Derive direction without consuming any combat RNG stream.
+function directionBits(seed: string): number {
+  let bits = 0;
+  for (let i = 0; i < seed.length; i++) bits = Math.imul(bits ^ seed.charCodeAt(i), 16777619);
+  return bits;
+}
+
+export function shieldSites(origin: Point, seed: string): readonly [Point, Point] {
+  const bits = directionBits(seed);
+  return [
+    { x: origin.x + (bits & 1 ? -1080 : 1080), y: origin.y },
+    { x: origin.x, y: origin.y + (bits & 2 ? -1080 : 1080) },
+  ];
+}
+
+export function exitPoint(origin: Point, velocity: Point, seed: string): Point {
+  // A short turn along the minor axis, never backwards, fixed once unlocked.
+  const bits = directionBits(seed);
+  const alongX = Math.abs(velocity.y) === Math.abs(velocity.x)
+    ? Boolean(bits & 1) : Math.abs(velocity.y) > Math.abs(velocity.x);
+  const side = Math.sign(alongX ? velocity.x : velocity.y) || (bits & 2 ? -1 : 1);
+  const distance = 520 * side;
+  return { x: origin.x + (alongX ? distance : 0), y: origin.y + (alongX ? 0 : distance) };
 }

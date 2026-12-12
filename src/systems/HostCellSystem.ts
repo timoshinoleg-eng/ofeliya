@@ -76,6 +76,7 @@ export class HostCellSystem {
   private spawnAcc = 0;
   private firstSpawned = false;
   private nextInteractionId = 0;
+  private readonly objectiveIds = new Set<number>();
   constructor(
     scene: Phaser.Scene,
     player: Player,
@@ -340,7 +341,22 @@ export class HostCellSystem {
     return hasNearby();
   }
 
+  /** Opt-in only, before any ordinary host is spawned in a short mission.
+   * Reserve the interaction identity, never the reusable slot index. */
+  reserveObjectiveCell(point: { x: number; y: number }): number {
+    const slot = this.cells.find(cell => !cell.active);
+    if (!slot) throw new Error('No free host cell for mission objective');
+    this.activateAt(slot, point.x, point.y);
+    this.objectiveIds.add(slot.interactionId);
+    return slot.interactionId;
+  }
+
+  releaseObjectiveCells(): void {
+    this.objectiveIds.clear();
+  }
+
   resetStage(): void {
+    this.releaseObjectiveCells();
     this.spawnAcc = 0;
     this.firstSpawned = false;
     for (const cell of this.cells) {
@@ -360,6 +376,7 @@ export class HostCellSystem {
   }
 
   destroy(): void {
+    this.releaseObjectiveCells();
     for (const cell of this.cells) {
       cell.image.destroy();
       cell.infectionOverlay.destroy();
@@ -378,7 +395,7 @@ export class HostCellSystem {
       const recycleDistance = Math.max(520, Math.max(cam.width, cam.height) * 1.15);
       const recycleIndex = selectHostCellRecycleIndex(
         this.cells.map((cell) => ({
-          active: cell.active,
+          active: cell.active && !this.objectiveIds.has(cell.interactionId),
           infection: cell.infection,
           x: cell.image.x,
           y: cell.image.y,
@@ -408,6 +425,10 @@ export class HostCellSystem {
     const x = this.player.x + Math.cos(angle) * distance;
     const y = this.player.y + Math.sin(angle) * distance;
 
+    this.activateAt(slot, x, y);
+  }
+
+  private activateAt(slot: HostCellSlot, x: number, y: number): void {
     slot.active = true;
     slot.infection = 0;
     slot.spawnedAt = this.scene.time.now;
@@ -443,6 +464,7 @@ export class HostCellSystem {
     const y = cell.image.y;
     const scale = cell.image.scaleX * artSourceFactor('host-cell-shadow');
     const interactionId = cell.interactionId;
+    this.objectiveIds.delete(interactionId);
     cell.active = false;
     cell.infection = 0;
     cell.spawnedAt = 0;
