@@ -132,6 +132,7 @@ import { grantMetaRna, loadLabState } from '../game/lab/LabState';
 import { applyLabRunModifiers } from '../game/lab/LabModifiers';
 import { beginRunCapability } from '../systems/ScoreClient';
 import type { UIScene } from './UIScene';
+import { takeMissionStart, type ShortMissionRun } from '../game/missions/ShortMissionRun';
 
 interface CoreMark {
   serial: number;
@@ -153,6 +154,7 @@ interface ComprehensionPresentationState {
 const COMPREHENSION_STATE_KEY = 'ofeliya_comprehension_v1';
 
 export class GameScene extends Phaser.Scene {
+  shortMission: ShortMissionRun | null = null;
   private quests!: QuestRuntime;
   /** Quest ids already complete when the run started (for the meta counter). */
   private metaQuestsCompletedAtRunStart = new Set<string>();
@@ -313,7 +315,8 @@ export class GameScene extends Phaser.Scene {
   notificationRegion = new NotificationRegion();
 
   create(): void {
-    const requestedResume = this.registry.get('runCheckpointResume') as
+    this.shortMission = takeMissionStart(this.registry);
+    const requestedResume = this.shortMission ? undefined : this.registry.get('runCheckpointResume') as
       | RunCheckpointData
       | undefined;
     this.registry.remove('runCheckpointResume');
@@ -324,7 +327,7 @@ export class GameScene extends Phaser.Scene {
     if (resume) this.stageDirector.restore(resume.director);
 
     const selectedDifficulty =
-      resume?.difficultyId ??
+      this.shortMission ? 'standard' : resume?.difficultyId ??
       ((this.registry.get('difficultyId') as DifficultyId | undefined) ?? readDifficultySelection());
     this.difficulty = getDifficultyProfile(selectedDifficulty);
     this.registry.set('difficultyId', this.difficulty.id);
@@ -333,7 +336,7 @@ export class GameScene extends Phaser.Scene {
     // The separate Daily intent is authoritative for fail-closed checkpoint policy.
     // Even if the ticket/seed state is later corrupted, this run must never become resumable
     // as an ordinary run. Non-daily launch paths clear the marker in MenuScene.
-    const dailyIntent = readDailyIntent(this.registry);
+    const dailyIntent = this.shortMission ? null : readDailyIntent(this.registry);
     this.dailyRun = dailyIntent !== null;
     this.dailyMutator = null;
     if (this.dailyRun) {
@@ -381,25 +384,27 @@ export class GameScene extends Phaser.Scene {
     // после restoreFromCheckpoint и до первого кадра. На resume чекпоинт уже
     // содержит запечённые значения — повторное применение удвоило бы бонус.
     // При нулевых уровнях множители = 1: поведение идентично до-Фазе-4.
-    if (!resume && FeatureFlags.get('economy.lab')) {
+    if (!this.shortMission && !resume && FeatureFlags.get('economy.lab')) {
       applyLabRunModifiers(this.runState.stage, loadLabState());
     }
     this.resumed = resume !== null;
     this.run10MinTracked = false;
-    this.quests = new QuestRuntime();
-    this.quests.begin(SaveSystem.get().runs, resume?.quest, resume ? {
-      kills: this.runState.run.kills, timeMs: this.runState.run.timeMs,
-      noDamageMs: this.runState.stage.noDamageMs, savedAtEpochMs: resume.savedAtEpochMs,
-    } : undefined);
-    this.metaQuestsCompletedAtRunStart = new Set(
-      this.quests.snapshot().progress.filter((p) => p.complete).map((p) => p.questId)
-    );
+    if (!this.shortMission) {
+      this.quests = new QuestRuntime();
+      this.quests.begin(SaveSystem.get().runs, resume?.quest, resume ? {
+        kills: this.runState.run.kills, timeMs: this.runState.run.timeMs,
+        noDamageMs: this.runState.stage.noDamageMs, savedAtEpochMs: resume.savedAtEpochMs,
+      } : undefined);
+      this.metaQuestsCompletedAtRunStart = new Set(
+        this.quests.snapshot().progress.filter((p) => p.complete).map((p) => p.questId)
+      );
+    }
 
     // A ranked Standard run must prove that the server observed its start. Request
     // the capability here, after seed/control are final but before meaningful play.
     // Gameplay never waits for the network: failure degrades to an unranked result.
     this.registry.remove('runTokenGrant');
-    if (!this.resumed && !this.dailyRun && this.difficulty.id === 'standard') {
+    if (!this.shortMission && !this.resumed && !this.dailyRun && this.difficulty.id === 'standard') {
       const grantSeed = this.runSeed;
       const grantControlMode = this.controlMode;
       void beginRunCapability(PlatformBridge, {
@@ -408,7 +413,7 @@ export class GameScene extends Phaser.Scene {
         difficultyId: this.difficulty.id,
       }).then((grant) => {
         if (
-          grant &&
+          grant && !this.shortMission &&
           !this.resumed &&
           this.runSeed === grantSeed &&
           this.controlMode === grantControlMode
@@ -418,15 +423,17 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    this.firstRunComprehension = SaveSystem.get().runs === 0;
+    this.firstRunComprehension = !this.shortMission && SaveSystem.get().runs === 0;
     this.hostCellsCompletedThisRun = resume ? this.runState.run.hostCellsInfected : 0;
     this.hostCellHintEventsShown = new Set();
     this.hostCellSlotsWithHint = new Set();
     this.pendingHostCellHints = [];
     this.comprehensionGeneration += 1;
     this.comprehensionEventsExhausted.clear();
-    if (!resume) this.clearComprehensionPresentationState();
-    this.restoreComprehensionPresentationState();
+    if (!this.shortMission) {
+      if (!resume) this.clearComprehensionPresentationState();
+      this.restoreComprehensionPresentationState();
+    }
     this.checkpointAccMs = 0;
     // Adaptive audio foundation: one deterministic bed per run plus danger-driven tension layers.
     // The director only observes gameplay; StageDirector keeps lifecycle authority.
@@ -608,6 +615,18 @@ export class GameScene extends Phaser.Scene {
     if (resume) this.restoreCheckpointRuntime(resume);
     else this.handleStageEvents(this.stageDirector.startRun());
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
+    if (this.shortMission) {
+      this.shortMission.begin(this, this.enemies);
+      if (this.shortMission.request.id === 'shield') this.hostCells.ensureOpportunityNearPlayer();
+      const wait = () => this.shortMission?.awaitGesture(this);
+      const onVisibility = () => { if (document.hidden) wait(); };
+      this.events.on(Phaser.Scenes.Events.RESUME, wait);
+      document.addEventListener('visibilitychange', onVisibility);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        this.events.off(Phaser.Scenes.Events.RESUME, wait);
+        document.removeEventListener('visibilitychange', onVisibility);
+      });
+    }
 
     const kb = this.input.keyboard;
     if (kb) {
@@ -636,14 +655,14 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Stage 4 videos are lazy: never requested before an active run exists.
-    VideoInterstitial.preload('defeat');
-    if (this.stageDirector.currentStage.id === 'bloodstream') {
+    if (!this.shortMission) VideoInterstitial.preload('defeat');
+    if (!this.shortMission && this.stageDirector.currentStage.id === 'bloodstream') {
       VideoInterstitial.preload('bloodstreamToHeart');
     } else if (this.stageDirector.currentStage.id === 'heart') {
       VideoInterstitial.preload('victory');
     }
 
-    if (!resume && SaveSystem.get().runs === 0) this.showIntroHint();
+    if (!this.shortMission && !resume && SaveSystem.get().runs === 0) this.showIntroHint();
 
     this.events.once(Phaser.Scenes.Events.CREATE,()=>{
       this.detachHostLifecycle?.();
@@ -685,7 +704,7 @@ export class GameScene extends Phaser.Scene {
     // Persist the latest safe checkpoint synchronously while the document is still alive.
     const flushLifecycleCheckpoint = (): void => {
       this.saveCheckpointNow();
-      this.quests.flush();
+      if (!this.shortMission) this.quests.flush();
     };
     const flushHiddenCheckpoint = (): void => {
       if (document.visibilityState === 'hidden') flushLifecycleCheckpoint();
@@ -696,7 +715,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.notificationRegion.destroy(false);
       this.detachHostLifecycle?.();this.detachHostLifecycle=null;
-      this.quests.flush();
+      if (!this.shortMission) this.quests.flush();
       this.scale.off('resize', this.onResize, this);
       window.removeEventListener('pagehide', flushLifecycleCheckpoint);
       document.removeEventListener('visibilitychange', flushHiddenCheckpoint);
@@ -850,7 +869,7 @@ export class GameScene extends Phaser.Scene {
     // а не на времени сцены (см. шапку Juice.ts).
     this.juice.update();
     this.maybeCompleteBossDefeatCeremony(time);
-    if (this.stageDirector.phase === 'RUN_ENDED') return;
+    if (this.stageDirector.phase === 'RUN_ENDED' || this.shortMission?.waiting) return;
     // A stage transition is a frozen transaction: no movement, combat, wave spawns or stage clocks.
     // The UI scene stays live and either the guarded timer or tap commits exactly one reset.
     if (this.stageDirector.phase === 'STAGE_TRANSITION' || this.stageDirector.phase === 'BOSS_DEFEATED') return;
@@ -883,7 +902,7 @@ export class GameScene extends Phaser.Scene {
     }
     delta = Number.isFinite(delta) ? Math.min(Math.max(0, delta), SIMULATION.maxDeltaMs) : 0;
     this.runState.tick(delta);
-    this.quests.tick(this.runState.run.timeMs, this.runState.stage.noDamageMs);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, this.runState.stage.noDamageMs);
     if (!this.resumed && this.runState.run.timeMs >= 60_000) {
       this.trackComprehensionOnce('run_60s', {
         runSeed: this.runSeed,
@@ -974,7 +993,7 @@ export class GameScene extends Phaser.Scene {
 
     // Keep the established frame order: firing resolves before timeline presentations and spawns.
     if (this.qaPerf) this.qaPerf.begin('director');
-    const directorEvents = this.stageDirector.update(st.timeMs);
+    const directorEvents = this.shortMission ? [] : this.stageDirector.update(st.timeMs);
     if (this.qaPerf) this.qaPerf.end('director');
     this.handleStageEvents(directorEvents);
     this.updateAdaptiveAudio(delta);
@@ -1091,6 +1110,12 @@ export class GameScene extends Phaser.Scene {
 
     this.registry.set('run', this.snapshot());
 
+    if (this.shortMission) {
+      if (this.shortMission.advance(this, delta)) this.finishShortMission();
+      if (this.qaPerf) this.qaPerf.endUpdate();
+      return;
+    }
+
     if (this.queuedLevels > 0 && !this.awaitingChoice) {
       // Progression supersedes onboarding; never render tutorial copy beneath a mutation modal.
       this.notificationRegion.setBlocked(true);
@@ -1165,7 +1190,7 @@ export class GameScene extends Phaser.Scene {
     this.enemyHealth?.hide(e);
     const st = this.runState.stage;
     this.runState.recordKill(COMBO.windowMs);
-    this.quests.kill(this.runState.run.kills, e.kind, e.isElite);
+    if (!this.shortMission) this.quests.kill(this.runState.run.kills, e.kind, e.isElite);
     this.trackComprehensionOnce('first_enemy_kill', {
       kind: e.kind,
       elite: e.isElite,
@@ -1262,7 +1287,7 @@ export class GameScene extends Phaser.Scene {
     this.runState.stage.hp -= damage;
     this.wave.recordPlayerDamage(damage, this.runState.stage.maxHp);
     this.runState.resetNoDamage();
-    this.quests.tick(this.runState.run.timeMs, 0, true);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, 0, true);
     this.player.markHurt(now, this.player.x - enemy.x, this.player.y - enemy.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
@@ -1552,6 +1577,11 @@ export class GameScene extends Phaser.Scene {
   onGemCollected(value: number): void {
     Sfx.playPickupVariant();
     this.vfx.pickup(this.player.x, this.player.y);
+    if (this.shortMission) {
+      this.shortMission.rnaGained += value;
+      this.getUiScene()?.notifyRnaPickup(value);
+      return;
+    }
     this.queuedLevels += this.runState.addXp(value);
     this.quests.rna(value);
 
@@ -1705,7 +1735,7 @@ export class GameScene extends Phaser.Scene {
     this.runState.stage.hp -= appliedDamage;
     this.wave.recordPlayerDamage(appliedDamage, this.runState.stage.maxHp);
     this.runState.resetNoDamage();
-    this.quests.tick(this.runState.run.timeMs, 0, true);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, 0, true);
     this.player.markHurt(now, this.player.x - boss.x, this.player.y - boss.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
@@ -1862,7 +1892,7 @@ export class GameScene extends Phaser.Scene {
     this.runState.stage.hp -= damage;
     this.wave.recordPlayerDamage(damage, this.runState.stage.maxHp);
     this.runState.resetNoDamage();
-    this.quests.tick(this.runState.run.timeMs, 0, true);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, 0, true);
     this.player.markHurt(this.time.now);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
@@ -2237,6 +2267,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   saveCheckpointNow(): boolean {
+    if (this.shortMission) return false;
     // Option 1: a daily run is never checkpointed (its ticket is reusable, the run is not resumable).
     if (!shouldCheckpoint(this.dailyRun)) return false;
     if (
@@ -2401,7 +2432,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Lifecycle authority shared by enemy state machines and damage callbacks. */
   isCombatActive(): boolean {
-    return isCombatPhase(this.stageDirector.phase);
+    return !this.shortMission?.waiting && isCombatPhase(this.stageDirector.phase);
   }
 
   /** Radial burst impact: same damage pipeline as the boss pressure wave, scaled down. */
@@ -2432,7 +2463,7 @@ export class GameScene extends Phaser.Scene {
     this.runState.stage.hp -= appliedDamage;
     this.wave.recordPlayerDamage(appliedDamage, this.runState.stage.maxHp);
     this.runState.resetNoDamage();
-    this.quests.tick(this.runState.run.timeMs, 0, true);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, 0, true);
     this.player.markHurt(this.time.now, this.player.x - anomaly.x, this.player.y - anomaly.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
@@ -2583,6 +2614,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private trackComprehensionOnce(event: ProductEvent, props: ProductEventProps = {}): void {
+    if (this.shortMission) return;
     if (
       this.comprehensionEventsSent.has(event) ||
       this.comprehensionEventsInFlight.has(event) ||
@@ -2701,7 +2733,22 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private finishShortMission(): void {
+    const mission = this.shortMission;
+    if (!mission || mission.state.status === 'playing') return;
+    const won = mission.state.status === 'won';
+    this.notificationRegion.destroy();
+    this.physics.world.pause();
+    this.audio.onRunEnd(won);
+    Sfx.play(won ? 'victory' : 'gameover');
+    PlatformBridge.notify(won ? 'success' : 'error');
+    this.scene.pause();
+  }
+
   finish(win: boolean, reason: RunEndReason = win ? 'campaign-complete' : 'defeat'): void {
+    // Damage callbacks may fire before the scene's update. Resolve the active
+    // mission once at frame end using actual HP, never via campaign finish.
+    if (this.shortMission) return;
     if (this.registry.get('runResult')) return;
     this.notificationRegion.destroy();
     if (this.stageDirector.phase !== 'RUN_ENDED') this.stageDirector.endRun(reason);
@@ -3031,13 +3078,13 @@ export class GameScene extends Phaser.Scene {
 
   private onPlayerHit = (obj1: unknown, obj2: unknown): void => {
     const e = obj2 as Enemy;
-    if (!e.active || this.stageDirector.phase === 'RUN_ENDED') return;
+    if (!e.active || this.stageDirector.phase === 'RUN_ENDED' || this.shortMission?.protectedByShield(e)) return;
     const now = this.time.now;
     if (now < this.player.hurtUntil) return;
     this.runState.stage.hp -= e.dmg;
     this.wave.recordPlayerDamage(e.dmg, this.runState.stage.maxHp);
     this.runState.resetNoDamage();
-    this.quests.tick(this.runState.run.timeMs, 0, true);
+    if (!this.shortMission) this.quests.tick(this.runState.run.timeMs, 0, true);
     this.player.markHurt(now, this.player.x - e.x, this.player.y - e.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
@@ -3243,7 +3290,7 @@ export class GameScene extends Phaser.Scene {
     // first live gem (the original patch scaled only the pooled path).
     // Порт витрины: бустер «РНК ×2» из магазина — тот же множитель, та же
     // точка (флаг ивента и бустер складываются независимо: ×2 ×2 = ×4).
-    const mult =
+    const mult = this.shortMission ? 1 :
       (FeatureFlags.get('events.doubleRna') ? 2 : 1) * (isBoosterActive() ? 2 : 1);
     const scaled = value * mult;
     const g = this.gems.get(x, y) as Gem | null;
@@ -3256,6 +3303,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private captureAchievements(runRecorded: boolean, showToast: boolean): void {
+    if (this.shortMission) return;
     const unlocked = evaluateAchievements(this.runState, runRecorded);
     for (const id of unlocked) {
       if (!this.newAchievements.includes(id)) this.newAchievements.push(id);

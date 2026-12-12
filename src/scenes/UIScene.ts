@@ -1398,6 +1398,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private armOnboarding(run: RunSnapshot): void {
+    if (this.gs?.shortMission) return;
     if (this.onboardingArmed) return;
     this.onboardingArmed = true;
     if (SaveSystem.get().tutorialDone) return;
