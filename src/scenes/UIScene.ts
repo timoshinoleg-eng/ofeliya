@@ -1,3 +1,5 @@
+import { MISSION_MENU } from '../game/missions/ShortMissionRun';
+import { missionProgress, showMissionResult } from '../game/missions/ShortMissionPanel';
 import { PreparedShare } from '../platform/ResultFileShare';
 import Phaser from 'phaser';
 import {
@@ -123,6 +125,7 @@ type PendingBossReveal = {
 
 export class UIScene extends Phaser.Scene {
   private gs: GameScene | null = null;
+  private missionHint: Phaser.GameObjects.Text | null = null;
   private juice!: Juice;
 
   private hudBackdrop!: Phaser.GameObjects.Rectangle;
@@ -394,6 +397,31 @@ export class UIScene extends Phaser.Scene {
       this.joystick = new Joystick(this, () => this.uiBlocked);
     }
 
+    this.missionHint = null;
+    if (this.gs.shortMission) {
+      this.missionHint = this.add.text(W / 2, 114, '', {
+        fontFamily: UI_FONT, fontSize: '13px', color: VISUAL_TEXT.host,
+        backgroundColor: '#080f14', padding: { x: 9, y: 6 }, align: 'center',
+      }).setOrigin(0.5).setDepth(DEPTH + 1).setResolution(2).setName('mission-objective');
+      const start = () => {
+        if (!this.uiBlocked && !this.overShown && this.gs) this.gs.shortMission?.startMoving(this.gs);
+      };
+      const pointer = (p: Phaser.Input.Pointer) => {
+        if (p.y > Math.max(104, this.scale.height * 0.135)) start();
+      };
+      const key = (e: KeyboardEvent) => {
+        if (!e.repeat && /^(Key[WASD]|Arrow(Left|Right|Up|Down))$/.test(e.code)) start();
+      };
+      const reset = () => this.resetControls();
+      this.input.on('pointerdown', pointer);
+      this.input.keyboard?.on('keydown', key);
+      document.addEventListener('visibilitychange', reset);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        this.input.off('pointerdown', pointer);
+        this.input.keyboard?.off('keydown', key);
+        document.removeEventListener('visibilitychange', reset);
+      });
+    }
     this.scale.on('resize', this.onUiResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.onUiResize, this);
@@ -424,9 +452,37 @@ export class UIScene extends Phaser.Scene {
     this.juice.update();
     this.gs?.notificationRegion.setBlocked(this.uiBlocked || this.modalOpen || this.overShown ||
       this.isBossPresentationActive() || this.contextHintKey !== null || this.pendingContextHints.length > 0 || document.visibilityState === 'hidden' || !this.scene.isActive('Game'));
-    const run = this.registry.get('run') as RunSnapshot | undefined;
+    const mission = this.gs?.shortMission;
+    if (mission && mission.state.status !== 'playing') {
+      if (!this.overShown) {
+        this.overShown = true;
+        this.uiBlocked = true;
+        this.resetControls();
+        this.setHudHidden(true);
+        this.missionHint?.setVisible(false);
+        let leaving = false;
+        showMissionResult(this, mission, next => {
+          if (leaving) return;
+          leaving = true;
+          if (next) this.registry.set(MISSION_MENU, next);
+          this.scene.stop('Game');
+          this.scene.start('Menu');
+        });
+      }
+      return;
+    }
+    let run = this.registry.get('run') as RunSnapshot | undefined;
     const W = this.scale.width;
     const H = this.scale.height;
+    if (run && mission) {
+      const def = mission.controller.definition;
+      const s = mission.state;
+      const xp = def.id === 'rna' ? s.rna : def.id === 'shield' ? Number(s.shieldBroken) : s.elapsedMs;
+      const xpNext = def.id === 'rna' ? def.rnaTarget : def.id === 'shield' ? 2 : def.limitMs;
+      run = { ...run, xp, xpNext };
+      this.missionHint?.setX(W / 2).setText(missionProgress(mission) +
+        (mission.waiting ? '\nКоснитесь поля или нажмите стрелку' : ''));
+    }
     if (run) {
       this.armOnboarding(run);
       this.tickOnboarding(run);
@@ -453,18 +509,23 @@ export class UIScene extends Phaser.Scene {
         }
       }
 
-      this.timerText.setText(fmtTime(run.timeMs));
-      const causalLabel = `РНК ${run.xp}/${run.xpNext} → МУТАЦИЯ`;
-      this.levelText.setText(causalLabel);
-      const availableLabelWidth =
-        this.timerText.x - this.timerText.width / 2 - this.levelText.x - 8;
-      if (this.levelText.width > availableLabelWidth) {
-        this.levelText.setText(`РНК ${run.xp}/${run.xpNext}`);
-      }
-      if (this.levelText.width > availableLabelWidth) {
-        this.levelText.setText(
-          `РНК ${compactHudNumber(run.xp)}/${compactHudNumber(run.xpNext)}`
-        );
+      this.timerText.setText(fmtTime(mission ? Math.ceil(mission.state.remainingMs / 1000) * 1000 : run.timeMs));
+      if (mission) {
+        this.levelText.setText(mission.state.missionId === 'rna' ? 'СБОР' :
+          mission.state.missionId === 'survive' ? 'ВОЛНА' : 'ЗАЩИТА');
+      } else {
+        const causalLabel = `РНК ${run.xp}/${run.xpNext} → МУТАЦИЯ`;
+        this.levelText.setText(causalLabel);
+        const availableLabelWidth =
+          this.timerText.x - this.timerText.width / 2 - this.levelText.x - 8;
+        if (this.levelText.width > availableLabelWidth) {
+          this.levelText.setText(`РНК ${run.xp}/${run.xpNext}`);
+        }
+        if (this.levelText.width > availableLabelWidth) {
+          this.levelText.setText(
+            `РНК ${compactHudNumber(run.xp)}/${compactHudNumber(run.xpNext)}`
+          );
+        }
       }
       this.layoutRnaPickupFeedback();
       this.killsText.setText(`УНИЧТОЖЕНО ${run.kills}`);
@@ -1567,7 +1628,7 @@ export class UIScene extends Phaser.Scene {
     );
     c.add(
       this.add
-        .text(W / 2, H * 0.41, 'забег остановлен', {
+        .text(W / 2, H * 0.41, this.gs?.shortMission ? 'При выходе миссия прервётся' : 'забег остановлен', {
           fontFamily: UI_FONT,
           fontSize: compact ? '12px' : '14px',
           fontStyle: '650',

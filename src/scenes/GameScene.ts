@@ -620,11 +620,13 @@ export class GameScene extends Phaser.Scene {
       if (this.shortMission.request.id === 'shield') this.hostCells.ensureOpportunityNearPlayer();
       const wait = () => this.shortMission?.awaitGesture(this);
       const onVisibility = () => { if (document.hidden) wait(); };
+      window.addEventListener('pagehide', wait);
       this.events.on(Phaser.Scenes.Events.RESUME, wait);
       document.addEventListener('visibilitychange', onVisibility);
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
         this.events.off(Phaser.Scenes.Events.RESUME, wait);
         document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pagehide', wait);
       });
     }
 
@@ -869,7 +871,11 @@ export class GameScene extends Phaser.Scene {
     // а не на времени сцены (см. шапку Juice.ts).
     this.juice.update();
     this.maybeCompleteBossDefeatCeremony(time);
-    if (this.stageDirector.phase === 'RUN_ENDED' || this.shortMission?.waiting) return;
+    if (this.stageDirector.phase === 'RUN_ENDED') return;
+    if (this.shortMission?.waiting) {
+      this.shortMission.drawMarker(this);
+      return;
+    }
     // A stage transition is a frozen transaction: no movement, combat, wave spawns or stage clocks.
     // The UI scene stays live and either the guarded timer or tap commits exactly one reset.
     if (this.stageDirector.phase === 'STAGE_TRANSITION' || this.stageDirector.phase === 'BOSS_DEFEATED') return;
@@ -2924,7 +2930,7 @@ export class GameScene extends Phaser.Scene {
     let bestScore = Number.NEGATIVE_INFINITY;
 
     for (const e of this.enemies.getChildren() as Enemy[]) {
-      if (!e.active) continue;
+      if (!e.active || this.shortMission?.protectedByShield(e)) continue;
       const dx = e.x - this.player.x;
       const dy = e.y - this.player.y;
       const d = Math.hypot(dx, dy);
@@ -2948,7 +2954,7 @@ export class GameScene extends Phaser.Scene {
     let bestD = range;
     const list = this.enemies.getChildren() as Enemy[];
     for (const e of list) {
-      if (!e.active) continue;
+      if (!e.active || this.shortMission?.protectedByShield(e)) continue;
       const d = Math.hypot(e.x - this.player.x, e.y - this.player.y);
       if (d < bestD) {
         bestD = d;
@@ -3049,7 +3055,7 @@ export class GameScene extends Phaser.Scene {
   private onBulletHit = (obj1: unknown, obj2: unknown): void => {
     const b = obj1 as Bullet;
     const e = obj2 as Enemy;
-    if (!b.active || !e.active) return;
+    if (!b.active || !e.active || this.shortMission?.protectedByShield(e)) return;
     if (b.lastHit === e && this.time.now - b.lastHitAt < 220) return;
     b.lastHit = e;
     b.lastHitAt = this.time.now;

@@ -123,7 +123,7 @@ export class ShortMissionRun {
     return false;
   }
 
-  private drawMarker(scene: GameScene): void {
+  drawMarker(scene: GameScene): void {
     const focus = this.target ?? this.exit;
     if (!focus || !this.marker || !this.label) return;
     const { x, y } = focus;
@@ -132,7 +132,7 @@ export class ShortMissionRun {
     this.marker.clear().lineStyle(3, color, 0.95).strokeCircle(x, y, radius);
     const camera = scene.cameras.main;
     const left = camera.scrollX + 44;
-    const top = camera.scrollY + 136;
+    const top = camera.scrollY + 148;
     const labelX = Math.min(Math.max(left, x), left + camera.width - 88);
     const labelY = Math.min(Math.max(top, y - radius - 15), camera.scrollY + camera.height - 38);
     const name = this.exit ? 'ВЫХОД' : this.target?.broken ? 'ЦЕЛЬ' : 'ЩИТ';

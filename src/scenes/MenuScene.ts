@@ -1,5 +1,7 @@
 import { CollectionBoard } from '../ui/CollectionBoard';
 import { clientCollection, clientFlags } from '../systems/ClientExperience';
+import { MISSION_MENU, MISSION_START, MISSIONS_PREVIEW } from '../game/missions/ShortMissionRun';
+import { showMissionCatalog } from '../game/missions/ShortMissionPanel';
 import { QuestBoard } from '../ui/QuestBoard';
 import Phaser from 'phaser';
 import { artScale } from '../game/ArtMetrics';
@@ -154,6 +156,8 @@ export class MenuScene extends Phaser.Scene {
     const incomingDuelId = parseDuelStartPayload(startParam);
     const incomingChallenge = incomingDuelId ? null : parseChallengePayload(startParam);
     const resumeCheckpoint = incomingDuelId || incomingChallenge ? null : RunCheckpoint.load();
+    const offerMissions = MISSIONS_PREVIEW && !incomingDuelId && !incomingChallenge;
+    let catalogOpen = false;
     let incomingDuel: DuelChallengeSnapshot | null = null;
     let duelLoading = incomingDuelId !== null;
     let duelUnavailable = false;
@@ -714,6 +718,10 @@ export class MenuScene extends Phaser.Scene {
     renderStartLabel();
 
     const renderRunConfiguration = () => {
+      if (offerMissions) {
+        startButtonCaption.setText(resumeCheckpoint ? 'Продолжить' : 'Длинный забег');
+        return;
+      }
       if (incomingDuel) {
         startButtonCaption.setText(`тот же забег · быстрее ${fmtTime(incomingDuel.targetTimeMs)}`);
         return;
@@ -799,6 +807,41 @@ export class MenuScene extends Phaser.Scene {
     btnBg.on('pointerover', () => btnBg.setFillStyle(CTA.fillHover, 1));
     btnBg.on('pointerout', () => btnBg.setFillStyle(CTA.fill, 0.97));
     btnBg.on('pointerdown', () => btnBg.setFillStyle(CTA.fillPressed, 1));
+
+    if (offerMissions) {
+      const offset = layout.ctaWidth / 4;
+      const left = W / 2 - offset, right = W / 2 + offset;
+      btnBg.setX(left).setScale(0.48, 1);
+      startButtonText.setX(left).setFontSize(14).setText('Кампания');
+      startButtonCaption.setX(left).setFontSize(11);
+      const hit = this.add.rectangle(right, layout.ctaY, layout.ctaWidth * 0.48, layout.ctaHeight, VISUAL.panelRaised)
+        .setDepth(5).setName('mission-catalog').setInteractive({ useHandCursor: true })
+        .setStrokeStyle(2, VISUAL.host);
+      for (const [value, dy, size] of [['Миссии', -9, 14], ['2–4 мин', 10, 11]] as const) {
+        this.add.text(right, layout.ctaY + dy, value, {
+          fontFamily: FONT, fontStyle: 'bold', fontSize: size + 'px', color: '#f0eadb',
+        }).setOrigin(0.5).setDepth(6).setResolution(2);
+      }
+      const openCatalog = () => {
+        if (catalogOpen || freshRunStarting) return;
+        catalogOpen = true;
+        const retry = this.registry.get(MISSION_MENU);
+        this.registry.remove(MISSION_MENU);
+        showMissionCatalog(this, keyboard, request => {
+          if (freshRunStarting) return;
+          freshRunStarting = true;
+          clearDailyIntent(this.registry);
+          this.registry.remove('runCheckpointResume');
+          this.registry.set('duelChallenge', null);
+          this.registry.set('controlMode', selectedControlMode);
+          this.registry.set(MISSION_START, request);
+          this.scene.start('Game');
+        }, () => { catalogOpen = false; }, retry);
+      };
+      hit.on('pointerup', openCatalog);
+      keyboard.add(hit, () => 'Миссии, 2–4 минуты', openCatalog);
+      if (this.registry.get(MISSION_MENU)) openCatalog();
+    }
 
     if (incomingDuelId) {
       void loadDuelChallenge(incomingDuelId).then((challenge) => {
@@ -1167,7 +1210,7 @@ export class MenuScene extends Phaser.Scene {
     // with ✕ only dismisses it for this entry.
     if (FeatureFlags.get('retention.quests') && getDailyStatus().canClaim) {
       this.time.delayedCall(900, () => {
-        if (!this.scene.isActive()) return;
+        if (!this.scene.isActive() || catalogOpen) return;
         showDailyModal(
           this,
           (streak, rewardRna) => {

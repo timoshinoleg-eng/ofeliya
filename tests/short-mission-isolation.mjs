@@ -57,3 +57,19 @@ test('mission entry cannot mark the campaign tutorial as shown', () => {
   ui.armOnboarding({});
   assert.equal(ui.onboardingArmed, false);
 });
+
+test('shield does not monopolize auto-fire or consume a stray shot before lysis', () => {
+  const game = probe('GameScene', ['preferredEnemy', 'nearestEnemy', 'onBulletHit']);
+  const shield = { active: true, x: 3, y: 0 }, ordinary = { active: true, x: 30, y: 2 };
+  game.player = { x: 0, y: 0 };
+  game.enemies = { getChildren: () => [shield, ordinary] };
+  game.registry = { get: () => ({ x: 1, y: 0 }) };
+  game.shortMission = { protectedByShield: enemy => enemy === shield };
+  assert.equal(game.nearestEnemy(100), ordinary);
+  assert.equal(game.preferredEnemy(100), ordinary);
+  const bullet = { active: true };
+  game.onBulletHit(bullet, shield);
+  assert.deepEqual(bullet, { active: true });
+  game.shortMission = null;
+  assert.equal(game.nearestEnemy(100), shield);
+});
