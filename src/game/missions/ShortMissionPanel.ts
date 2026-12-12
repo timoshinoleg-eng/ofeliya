@@ -14,14 +14,17 @@ function objective(m: Definition): string {
   switch (m.id) {
     case 'survive': return 'Останьтесь в живых до конца волны.';
     case 'rna': return 'Соберите ' + m.rnaTarget + ' РНК и войдите в зону выхода.';
-    case 'shield': return 'Лопните клетку рядом с целью, затем добейте её.';
+    case 'shield': return 'Активируйте две клетки, сломайте щит и добейте цель.';
   }
 }
 
 export function missionProgress(run: ShortMissionRun): string {
   const s = run.state, m = run.controller.definition;
   if (m.id === 'rna') return s.rna >= m.rnaTarget ? 'Войдите в зону выхода' : 'Соберите РНК: ' + s.rna + ' / ' + m.rnaTarget;
-  if (m.id === 'shield') return s.shieldBroken ? 'Добейте отмеченную цель' : 'Лопните клетку рядом с целью';
+  if (m.id === 'shield') {
+    if (s.activatedMask !== 3) return 'Задержитесь в клетке · ' + (s.activatedMask ? 1 : 0) + '/2';
+    return s.shieldBroken ? 'Добейте отмеченную цель' : 'Лопните клетку у цели со щитом';
+  }
   return 'Продержитесь до конца волны';
 }
 
@@ -127,7 +130,8 @@ export function showMissionResult(
     ? 'Результат сохранён на устройстве.' : 'Не удалось сохранить результат.')
     : state.reason === 'timeout' ? 'Время вышло.' : 'Прочность исчерпана.';
   const progress = m.id === 'rna' ? 'РНК: ' + state.rna + ' / ' + m.rnaTarget + (won ? ' · Выход достигнут' : state.rna < m.rnaTarget ? '' : ' · Выход не достигнут')
-    : m.id === 'shield' ? (won ? 'Цель уничтожена' : state.shieldBroken ? 'Щит разрушен' : 'Щит цел')
+    : m.id === 'shield' ? (state.activatedMask !== 3 ? 'Клетки: ' + (state.activatedMask ? 1 : 0) + ' / 2'
+      : won ? 'Цель уничтожена' : state.shieldBroken ? 'Щит разрушен' : 'Щит цел')
     : 'Продержались ' + fmtTime(state.elapsedMs) + ' из ' + fmtTime(m.limitMs);
   const back = () => leave(null);
   const keyboard = new MenuKeyboard(scene, { blocked: () => false, escape: () => { back(); return true; } });

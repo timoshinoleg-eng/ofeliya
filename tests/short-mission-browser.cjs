@@ -209,9 +209,18 @@ async function check(browser, width, height) {
     assert.equal((await missionData()).status,'playing');
     assert.equal((await missionData()).rna,50);
     assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').awaitingChoice), false);
-    await page.keyboard.down('ArrowUp');
+    const turn = await page.evaluate(() => {
+      const g = window.__game.scene.getScene('Game');
+      const exit = g.shortMission.exit;
+      const x = exit.x - g.player.x, y = exit.y - g.player.y;
+      return { length: Math.hypot(x,y), key: Math.abs(x) > Math.abs(y)
+        ? (x > 0 ? 'ArrowRight':'ArrowLeft') : (y > 0 ? 'ArrowDown':'ArrowUp') };
+    });
+    assert.ok(turn.length >= 450 && turn.length <= 600, 'requires a distinct short maneuver');
+    await snap('rna-exit');
+    await page.keyboard.down(turn.key);
     await finish('rna','won');
-    await page.keyboard.up('ArrowUp');
+    await page.keyboard.up(turn.key);
     await tap('mission-retry','UI');
     await menu();
     await open('rna','retry');
@@ -220,6 +229,39 @@ async function check(browser, width, height) {
     await tap('mission-again','UI');
     await menu();
     await open('shield','catalog');
+    const phase = async value => page.waitForFunction(value => {
+      const label = window.find('UI','mission-objective');
+      return label && label.width <= window.innerWidth - 8 && label.text.includes(value);
+    }, value);
+    await phase('0/2');
+    const arrive = async bit => {
+      const before = (await missionData()).activatedMask;
+      const cells = await page.evaluate(bit => {
+        const g = window.__game.scene.getScene('Game'), m = g.shortMission;
+        const site = m.sites.find(mark => mark.bit === bit);
+        if (m.target) throw new Error('target appeared before both sites');
+        if (!site || !g.hostCells.objectiveIds.has(site.id)) throw new Error('missing host reservation');
+        g.player.body.reset(site.x,site.y);
+        return g.hostCells.objectiveIds.size;
+      },bit);
+      assert.equal(cells, before ? 1:2);
+      await page.waitForFunction(mask => window.__game.scene.getScene('Game').shortMission.state.activatedMask === mask, before | bit);
+      assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').hostCells.objectiveIds.size), cells-1);
+      if (!before) {
+        await page.evaluate(bit => {
+          const g = window.__game.scene.getScene('Game'), m = g.shortMission;
+          const already = m.sites.find(mark => mark.bit === bit);
+          m.onHostLysis(already.id);
+          m.onHostLysis(-1);
+        },bit);
+        await page.waitForTimeout(130);
+        assert.equal((await missionData()).activatedMask, bit);
+      }
+      await phase(before ? 'Лопните клетку' : '1/2');
+      await snap('shield-' + (before ? 'target':'second'));
+    };
+    await arrive(2);
+    await arrive(1);
     await page.evaluate(() => {
       const s = window.__game.scene.getScene('Game');
       const target = s.shortMission.target;
@@ -228,19 +270,48 @@ async function check(browser, width, height) {
       if (!target.active || target.hp !== initial) throw Error('unbroken marked target was damaged');
       // Only position the actors. Actual host infection, lysis, bullets and kill
       // must flow through HostCellSystem and the normal player fire loop.
-      const host = s.hostCells.snapshot().cells.find(cell => cell.active);
+      const host = s.hostCells.snapshot().cells.filter(cell => cell.active)
+        .sort((a,b) => Math.hypot(a.x-s.player.x,a.y-s.player.y) - Math.hypot(b.x-s.player.x,b.y-s.player.y))[0];
       s.player.body.reset(host.x,host.y);
       target.body.reset(host.x + 115, host.y);
     });
     await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.state.shieldBroken);
+    await phase('Добейте отмеченную цель');
+    await snap('shield-broken');
     await page.keyboard.down('ArrowLeft');
     await page.waitForTimeout(800);
     await page.keyboard.up('ArrowLeft');
+    // Isolate the target kill from random swarm positioning, especially on
+    // slow WebGL workers. Use real projectiles, no HP / outcome changes.
+    await page.waitForFunction(() => {
+      const g = window.__game.scene.getScene('Game'), m = g.shortMission;
+      if (m.state.status !== 'playing') return true;
+      for (const e of g.enemies.getChildren()) {
+        if (!e.active) continue;
+        const d = Math.hypot(e.x-g.player.x, e.y-g.player.y);
+        if (e === m.target) {
+          if (d < 88 || d > 160) e.body.reset(g.player.x+115, g.player.y);
+        } else if (d < 320) e.body.reset(g.player.x+620, g.player.y);
+      }
+      return false;
+    }, undefined, { timeout: 30000 });
     await finish('shield','won');
     assert.equal((await missionData()).shieldBroken, true);
-    await tap('mission-again','UI');
+    await tap('mission-retry','UI');
     await menu();
-    await open('survive','catalog');
+    await open('shield','retry');
+    assert.equal((await missionData()).activatedMask, 0);
+    await page.evaluate(() => {
+      const game = window.__game.scene.getScene('Game');
+      window.oldHost = game.hostCells;
+      if (game.shortMission.target || window.oldHost.objectiveIds.size !== 2) throw Error('retry leaked');
+    });
+    await pressPause();
+    await page.touchscreen.tap(width/2,height*0.63);
+    await menu();
+    assert.equal(await page.evaluate(() => window.oldHost.objectiveIds.size),0,'aborted reservations not released');
+    await isolated();
+    await open('survive');
     await page.evaluate(() => { window.missionDenied = true; });
     await nearlyOutOfTime();
     await finish('survive','won','unavailable');

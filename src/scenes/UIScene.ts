@@ -477,8 +477,9 @@ export class UIScene extends Phaser.Scene {
     if (run && mission) {
       const def = mission.controller.definition;
       const s = mission.state;
-      const xp = def.id === 'rna' ? s.rna : def.id === 'shield' ? Number(s.shieldBroken) : s.elapsedMs;
-      const xpNext = def.id === 'rna' ? def.rnaTarget : def.id === 'shield' ? 2 : def.limitMs;
+      const shieldSteps = (s.activatedMask === 3 ? 2 : s.activatedMask ? 1 : 0) + Number(s.shieldBroken);
+      const xp = def.id === 'rna' ? s.rna : def.id === 'shield' ? shieldSteps : s.elapsedMs;
+      const xpNext = def.id === 'rna' ? def.rnaTarget : def.id === 'shield' ? 4 : def.limitMs;
       run = { ...run, xp, xpNext };
       this.missionHint?.setX(W / 2).setText(missionProgress(mission) +
         (mission.waiting ? '\nКоснитесь поля или нажмите стрелку' : ''));

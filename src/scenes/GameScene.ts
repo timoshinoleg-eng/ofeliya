@@ -616,8 +616,7 @@ export class GameScene extends Phaser.Scene {
     else this.handleStageEvents(this.stageDirector.startRun());
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
     if (this.shortMission) {
-      this.shortMission.begin(this, this.enemies);
-      if (this.shortMission.request.id === 'shield') this.hostCells.ensureOpportunityNearPlayer();
+      this.shortMission.begin(this, this.enemies, this.hostCells);
       const wait = () => this.shortMission?.awaitGesture(this);
       const onVisibility = () => { if (document.hidden) wait(); };
       window.addEventListener('pagehide', wait);
@@ -627,6 +626,7 @@ export class GameScene extends Phaser.Scene {
         this.events.off(Phaser.Scenes.Events.RESUME, wait);
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('pagehide', wait);
+        this.shortMission?.release();
       });
     }
 
@@ -1312,6 +1312,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onHostCellLysis(event: HostCellLysisEvent): void {
+    this.shortMission?.onHostLysis(event.interactionId);
     this.runState.recordHostCellInfected();
     this.hostCellsCompletedThisRun += 1;
     const hadContextualHint =

@@ -3,7 +3,8 @@ import { Enemy, type EnemyDamageSource } from '../Enemy';
 import { generateRunSeed } from '../RunRng';
 import { UPGRADES } from '../UpgradeSystem';
 import type { GameScene } from '../../scenes/GameScene';
-import { SHORT_MISSIONS, ShortMission, type ShortMissionId } from './ShortMission';
+import type { HostCellSystem } from '../../systems/HostCellSystem';
+import { exitPoint, shieldSites, SHORT_MISSIONS, ShortMission, type ShortMissionId } from './ShortMission';
 import { ShortMissionStore, type MissionWrite } from './ShortMissionStore';
 
 // Build-time opt-in. No production URL parameter or persisted flag can turn this on.
@@ -52,7 +53,13 @@ export class ShortMissionRun {
   private target?: ShieldTarget;
   private exit?: { x: number; y: number };
   private marker?: Phaser.GameObjects.Graphics;
-  private label?: Phaser.GameObjects.Text;
+  private labels: Phaser.GameObjects.Text[] = [];
+  private sites: { x: number; y: number; bit: 1 | 2; id: number }[] = [];
+  private pendingSite?: 1 | 2;
+  private hosts?: HostCellSystem;
+  private enemies?: Phaser.Physics.Arcade.Group;
+  private nearHost?: { x: number; y: number };
+  private nextHostCheck = 0;
   rnaGained = 0;
   waiting = true;
   write: MissionWrite | null = null;
@@ -63,26 +70,52 @@ export class ShortMissionRun {
 
   get state() { return this.controller.state; }
 
-  begin(scene: GameScene, enemies: Phaser.Physics.Arcade.Group): void {
+  begin(scene: GameScene, enemies: Phaser.Physics.Arcade.Group, hosts: HostCellSystem): void {
     START_CHOICES.find(item => item.id === this.request.upgrade)!.apply(scene.runState);
     if (this.request.id === 'shield') {
-      const { x, y } = scene.player;
-      const target = new ShieldTarget(scene, x, y - 115);
-      enemies.add(target);
-      target.activate(scene, 'swarm', x, y - 115, {
-        elite: false, hpScale: 1, dmgScale: 1, speedScale: 0.75, textureKey: 'immune-macrophage',
-      });
-      target.hp = target.maxHp = TARGET_HP;
-      this.target = target;
+      this.hosts = hosts;
+      this.enemies = enemies;
+      this.sites = shieldSites(scene.player, scene.runSeed).map((point, i) => ({
+        ...point, bit: i === 0 ? 1 : 2, id: hosts.reserveObjectiveCell(point),
+      }));
     }
     if (this.request.id !== 'survive') {
       this.marker = scene.add.graphics().setDepth(19);
-      this.label = scene.add.text(0, 0, '', { fontSize: '12px', color: '#fff5be',
-        backgroundColor: '#071621', padding: { x: 5, y: 2 } })
-        .setResolution(2).setOrigin(0.5).setDepth(20);
+      for (let i = 0; i < (this.request.id === 'shield' ? 2 : 1); i++) {
+        this.labels.push(scene.add.text(0, 0, '', {
+          fontSize: '12px', color: '#fff5be', backgroundColor: '#071621', padding: { x: 5, y: 2 },
+        }).setResolution(2).setOrigin(0.5).setDepth(20).setVisible(false));
+      }
       this.drawMarker(scene);
     }
     this.awaitGesture(scene);
+  }
+
+  onHostLysis(interactionId: number): void {
+    if (!this.hosts || this.waiting || this.state.status !== 'playing') return;
+    const site = this.sites.find(entry => entry.id === interactionId);
+    if (site && !(this.state.activatedMask & site.bit)) this.pendingSite = site.bit;
+    this.nextHostCheck = 0;
+  }
+
+  private spawnPursuer(scene: GameScene): void {
+    if (!this.hosts || !this.enemies || this.target) return;
+    const { x, y } = scene.player;
+    const target = new ShieldTarget(scene, x, y - 115);
+    this.enemies.add(target);
+    target.activate(scene, 'swarm', x, y - 115, {
+      elite: false, hpScale: 1, dmgScale: 1, speedScale: 0.75, textureKey: 'immune-macrophage',
+    });
+    target.hp = target.maxHp = TARGET_HP;
+    this.target = target;
+    this.hosts.ensureOpportunityNearPlayer();
+  }
+
+  release(): void {
+    this.hosts?.releaseObjectiveCells();
+    this.hosts = undefined;
+    this.enemies = undefined;
+    this.pendingSite = undefined;
   }
 
   awaitGesture(scene: GameScene): void {
@@ -108,36 +141,73 @@ export class ShortMissionRun {
       Math.hypot(player.x - this.exit.x, player.y - this.exit.y) <= EXIT_RADIUS;
     const state = this.controller.advance({
       activeDeltaMs, hp: scene.runState.stage.hp, rnaGained: this.rnaGained, exitReached,
+      activatedSite: this.pendingSite,
       markedShieldBroken: this.target?.broken, markedTargetDefeated: this.target?.defeated,
     });
     this.rnaGained = 0;
+    this.pendingSite = undefined;
     if (state.status !== 'playing') {
+      this.release();
       if (state.status === 'won') this.write = new ShortMissionStore().recordWin(this.runId, state);
       return true;
     }
     const def = this.controller.definition;
     if (def.id === 'rna' && state.rna >= def.rnaTarget && !this.exit) {
-      this.exit = { x: player.x, y: player.y - 115 };
+      const body = player.body as Phaser.Physics.Arcade.Body;
+      this.exit = exitPoint(player, body.velocity, scene.runSeed);
+    }
+    if (def.id === 'shield' && state.activatedMask === 3) {
+      if (!this.target) this.spawnPursuer(scene);
+      if (this.hosts && !this.target?.broken && state.elapsedMs >= this.nextHostCheck) {
+        this.nextHostCheck = state.elapsedMs + 500;
+        // The extra locator is purely visual and only runs in the shield phase.
+        const distance = (cell: { x: number; y: number }) => Math.hypot(cell.x-player.x, cell.y-player.y);
+        this.nearHost = this.hosts.snapshot().cells.filter(cell => cell.active)
+          .sort((a, b) => distance(a)-distance(b))[0];
+      }
     }
     this.drawMarker(scene);
     return false;
   }
 
   drawMarker(scene: GameScene): void {
-    const focus = this.target ?? this.exit;
-    if (!focus || !this.marker || !this.label) return;
-    const { x, y } = focus;
-    const radius = this.exit ? EXIT_RADIUS : 25;
-    const color = this.exit ? 0x86ffaa : this.target?.broken ? 0xff905c : 0xffdf70;
-    this.marker.clear().lineStyle(3, color, 0.95).strokeCircle(x, y, radius);
+    if (!this.marker) return;
+    this.marker.clear();
+    for (const label of this.labels) label.setVisible(false);
+    if (this.exit) {
+      this.locate(scene, 0, this.exit, 'ВЫХОД', EXIT_RADIUS, 0x86ffaa);
+    } else if (!this.target) {
+      for (const site of this.sites) {
+        if (this.state.activatedMask & site.bit) continue;
+        this.locate(scene, site.bit - 1, site, 'КЛЕТКА ' + site.bit, 46, 0x86ffaa);
+      }
+    } else {
+      this.locate(scene, 0, this.target, this.target.broken ? 'ЦЕЛЬ' : 'ЩИТ', 25,
+        this.target.broken ? 0xff905c : 0xffdf70);
+      if (this.nearHost && !this.target.broken) {
+        this.locate(scene, 1, this.nearHost, 'КЛЕТКА', 46, 0x86ffaa);
+      }
+    }
+  }
+
+  private locate(scene: GameScene, i: number, point: { x: number; y: number },
+                 name: string, radius: number, color: number): void {
+    const { x, y } = point;
     const camera = scene.cameras.main;
-    const left = camera.scrollX + 44;
-    const top = camera.scrollY + 148;
-    const labelX = Math.min(Math.max(left, x), left + camera.width - 88);
-    const labelY = Math.min(Math.max(top, y - radius - 15), camera.scrollY + camera.height - 38);
-    const name = this.exit ? 'ВЫХОД' : this.target?.broken ? 'ЦЕЛЬ' : 'ЩИТ';
-    const dx = x - labelX, dy = y - labelY;
-    const direction = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? '←' : '→') : (dy < 0 ? '↑' : '↓');
-    this.label.setPosition(labelX, labelY).setText(Math.hypot(dx, dy) > 80 ? name + ' ' + direction : name);
+    this.marker!.lineStyle(3, color, 0.95).strokeCircle(x, y, radius);
+    const left = camera.scrollX + 62, right = camera.scrollX + camera.width - 62;
+    const top = camera.scrollY + 152, bottom = camera.scrollY + camera.height - 38;
+    const labelX = Math.min(Math.max(left, x), right);
+    let labelY = Math.min(Math.max(top, y - radius - 15), bottom);
+    const other = this.labels[0];
+    if (i && other.visible && Math.abs(other.x - labelX) < 115 && Math.abs(other.y - labelY) < 23) {
+      labelY = other.y + (other.y + 25 <= bottom ? 25 : -25);
+    }
+    const dx = x - scene.player.x, dy = y - scene.player.y;
+    const offscreen = x < left || x > right || y < top || y > bottom;
+    const octant = Math.round(Math.atan2(dy, dx) * 4 / Math.PI);
+    const arrow = ['→','↘','↓','↙','←','↖','↑','↗'][(octant + 8) % 8];
+    const caption = offscreen ? name + ' ' + arrow : name;
+    this.labels[i].setPosition(labelX, labelY).setText(caption).setVisible(true);
   }
 }
