@@ -12,7 +12,8 @@ async function chooseOffer(page) {
     });
     const xy = await page.evaluate(() => { const g = window.__game, u = g.scene.getScene('UI'), s = g.scene.getScene('Game'); const index = Math.max(0, s.pendingChoices.findIndex(d => !d.kind || d.kind === 'upgrade')); const cards = u.modal.list.filter(o => o.type === 'Container' && o.list?.some(c => c.type === 'Rectangle' && c.input)); const b = cards[index].list.find(c => c.type === 'Rectangle' && c.input).getBounds(); return { x: b.centerX, y: b.centerY }; });
     await page.touchscreen.tap(xy.x, xy.y);
-    await page.waitForFunction(() => !window.__game.scene.getScene('UI').modalOpen);
+    await page.waitForFunction(() => Boolean(window.__game.scene.getScene('UI').mutationResumeHint));
+    await page.touchscreen.tap(90, 620);
 }
 (async () => {
     const { createServer } = await import('vite');

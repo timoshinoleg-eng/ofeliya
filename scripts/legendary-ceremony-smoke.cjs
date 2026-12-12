@@ -170,11 +170,12 @@ function browserDriver() {
   await page.waitForFunction(
     () => {
       const ui = window.__game.scene.getScene('UI');
-      return !ui.modalOpen && !ui.uiBlocked;
+      return !ui.modalOpen && ui.mutationResumeHint && window.__game.scene.isPaused('Game');
     },
     null,
     { timeout: 4_000 }
   );
+  await page.touchscreen.tap(90, 680);
   await page.waitForTimeout(100);
 
   const resumed = await page.evaluate(() => {
