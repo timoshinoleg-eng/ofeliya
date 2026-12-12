@@ -129,6 +129,20 @@ try {
   assert.equal(copy.formatBuildSummary({ hp: 3, dmg: 3, orbit: 3 }),
     'КАПСИД 3 · ШИПЫ 3 · СПУТНИКИ 3', 'equal stack counts retain insertion order');
 
+  // Recorded choices: two stage snapshots must not create a fictitious combined level.
+  const stacks = { regen: 3, factory: 1, orbit: 2 };
+  const picks = (res) => copy.formatStagePicks(res).replaceAll('\u00a0', ' ');
+  const first = { stageId: 'bloodstream', stacks, stageBuilds: { bloodstream: { stacks } } };
+  const expected = 'Кровоток: Регенерация III · Спутники II · Фабрика I';
+  assert.equal(picks(first), expected);
+  assert.equal(picks({ ...first, stageId: 'heart', stacks: { regen: 1, heal: 2 } }),
+    expected + '\nСердце: Регенерация I · Лечение ×2');
+  assert.equal(picks({ ...first, stageId: 'heart', stageBuilds: {
+    ...first.stageBuilds, heart: { stacks: { orbit: 1 } },
+  } }), expected + '\nСердце: Спутники I');
+  assert.equal(picks({ stageId: 'bloodstream', stacks: { hp: 0, regen: 4, dmg: NaN, old: 2 } }), '');
+  assert.equal(picks({ stageId: 'bloodstream', stacks: {} }), '');
+
   // 5. Control modes: full vs compact variants, exhaustive over supported modes.
   assert.deepEqual(Object.keys(control.CONTROL_MODE_COPY).sort(), [...MODES].sort());
   assert.deepEqual(Object.keys(control.CONTROL_MODE_COPY_COMPACT).sort(), [...MODES].sort());

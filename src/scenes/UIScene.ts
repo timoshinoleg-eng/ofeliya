@@ -49,6 +49,7 @@ import {
   buildDuelShareText,
   buildShareText,
   formatBuildSummary,
+  formatStagePicks,
   mutationCardHeader,
 } from '../game/UiCopy';
 import { fmtInt } from '../game/UiFormat';
@@ -1721,11 +1722,11 @@ export class UIScene extends Phaser.Scene {
         : def.rarity === 'rare' ? VISUAL.rare : VISUAL.host;
       const progress = getUpgradeProgress(gs.runState, def);
       // C2: the effect plate gains the absolute «было → стало» values for one
-      // stack plus the synergy tag («→ ГИПЕРШИП» etc.) when the card carries
+      // stack plus the synergy tag («Путь: ГИПЕРШИП» etc.) when the card carries
       // an evolutionHint. Ceremony cards (evolution/legendary) and unknown
       // ids get no suffix, so their plates render exactly as before.
       const effectSuffix = formatUpgradeEffectSuffix(gs.runState, def);
-      const effectLabel = effectSuffix ? `${def.name} · ${effectSuffix}` : def.name;
+      const effectLabel = effectSuffix ? `${def.name} · ${effectSuffix.replace(/ → /g, '→')}` : def.name;
       const special = evolution || legendary;
       const bg = this.add
         .rectangle(0, 0, cw, ch, VISUAL.panel, 0);
@@ -1802,7 +1803,7 @@ export class UIScene extends Phaser.Scene {
       const family = mutationCardHeader(def);
       card.add(
         this.add
-          .text(tx, -ch / 2 + 8, family, {
+          .text(tx, -ch / 2 + (compact ? 5 : 8), family, {
             fontFamily: FONT,
             fontSize: compact ? '11px' : '12px',
             fontStyle: 'bold',
@@ -2588,6 +2589,7 @@ export class UIScene extends Phaser.Scene {
     // emerged, so it can be named. The tags are only meaningful for a focused
     // build; a hybrid build has no single set of signals.
     const runIdentity = assessRunIdentity(res);
+    const picks = formatStagePicks(res);
     const identityTags =
       runIdentity.focused && runIdentity.signals.length > 0
         ? ` (${runIdentity.signals.join(' · ')})`
@@ -2597,7 +2599,7 @@ export class UIScene extends Phaser.Scene {
         .text(
           W / 2,
           detailY,
-          `Архетип: ${runIdentity.label}${identityTags}`,
+          [`Архетип: ${runIdentity.label}${identityTags}`, picks].filter(Boolean).join('\n'),
           {
             fontFamily: FONT,
             fontSize: compact ? '9px' : '10px',
