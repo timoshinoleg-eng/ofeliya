@@ -8,8 +8,8 @@ assert.ok(['127.0.0.1','localhost','[::1]'].includes(base.hostname), 'local test
 const executablePath = process.env.OFELIYA_CHROME_PATH ||
   ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(fs.existsSync);
 
-async function run(browser, { profile, wait, shield, keyboard, hp, width = 390, height = 844 }) {
-  const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
+async function run(browser, { profile, wait, shield, keyboard, hp, reduced = false, width = 390, height = 844 }) {
+  const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.setDefaultTimeout(12000);
@@ -52,6 +52,14 @@ async function run(browser, { profile, wait, shield, keyboard, hp, width = 390, 
     });
     window.readStatus = status;
     gs.events.once('postupdate', () => { window.firstTick = status(); });
+    gs.events.on('postupdate', () => {
+      if (window.contact || gs.runState.stage.hp >= hp) return;
+      const flash = gs.cameras.main.flashEffect;
+      window.contact = {
+        alpha: gs.player.alpha, tintFill: !!gs.player.tintFill,
+        cue: !!gs.playerImpactCue?.visible, flash: flash.isRunning ? flash.alpha : 0,
+      };
+    });
     return { ...status(), dmg: enemy.dmg, mode: g.registry.get('controlMode') };
   }, {hp,shield});
   assert.equal(before.mode, profile);
@@ -105,7 +113,19 @@ async function run(browser, { profile, wait, shield, keyboard, hp, width = 390, 
     assert.ok(first.hp >= hp,'no loss before remaining iframe expires');
     assert.ok(first.remaining > 0 && first.remaining <= before.remaining,'keep only unspent protection');
   } else {
-    await page.waitForFunction(hp => window.readStatus().hp < hp, hp);
+    await page.waitForFunction(() => !!window.contact);
+    const contact = await page.evaluate(() => window.contact);
+    console.log(JSON.stringify({ profile, reduced, contact }));
+    assert.equal(contact.alpha, 1);
+    assert.equal(contact.tintFill, false);
+    assert.equal(contact.cue, true);
+    assert.ok(reduced ? contact.flash === 0 : contact.flash > 0 && contact.flash <= 0.14);
+    if (!reduced) {
+      await page.waitForFunction(() => {
+        const effect = window.__game.scene.getScene('Game').cameras.main.flashEffect;
+        return !effect.isRunning && effect.alpha === 1;
+      });
+    }
     assert.equal(first.remaining <= 0 || first.hp < hp,true,'no bonus protection');
   }
   if (keyboard) {
@@ -123,7 +143,7 @@ async function run(browser, { profile, wait, shield, keyboard, hp, width = 390, 
       {profile:'one-hand', wait:0, shield:true, hp:35},
       {profile:'one-hand', wait:1300, shield:true, hp:35},
       {profile:'two-hand', wait:1300, shield:false, hp:35},
-      {profile:'dual-move', wait:120, shield:false, hp:7,width:320,height:568},
+      {profile:'dual-move', wait:120, shield:false, hp:7,width:320,height:568,reduced:true},
       {profile:'one-hand', wait:120, shield:true, keyboard:true, hp:35},
     ]) await run(browser,spec);
   } finally { await browser.close(); }

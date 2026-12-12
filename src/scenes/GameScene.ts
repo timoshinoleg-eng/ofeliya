@@ -945,13 +945,6 @@ export class GameScene extends Phaser.Scene {
       this.trailAcc = JUICE.trailEveryMs;
     }
 
-    if (time < this.player.hurtUntil) {
-      this.player.setAlpha(Math.sin(time / 45) > 0 ? 0.55 : 1);
-    } else {
-      this.player.setAlpha(1);
-      if (this.player.tintFill) this.player.clearTint();
-    }
-
     if (this.qaPerf) this.qaPerf.begin('tryFire');
     this.tryFire(time);
     if (this.qaPerf) this.qaPerf.end('tryFire');
@@ -1266,7 +1259,7 @@ export class GameScene extends Phaser.Scene {
     this.player.markHurt(now, this.player.x - enemy.x, this.player.y - enemy.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
-    this.cameras.main.flash(110, 255, 60, 90);
+    this.flashDamage(110, 255, 60, 90);
     this.shake(120, 0.0045);
 
     if (
@@ -1709,7 +1702,7 @@ export class GameScene extends Phaser.Scene {
     this.player.markHurt(now, this.player.x - boss.x, this.player.y - boss.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
-    this.cameras.main.flash(110, 255, 64, 92);
+    this.flashDamage(110, 255, 64, 92);
     if (
       this.runState.stage.hp <= 0 &&
       this.runState.hasLegendary('last-carrier') &&
@@ -1866,7 +1859,7 @@ export class GameScene extends Phaser.Scene {
     this.player.markHurt(this.time.now);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
-    this.cameras.main.flash(100, 255, 70, 105);
+    this.flashDamage(100, 255, 70, 105);
     this.shake(130, 0.0055);
 
     if (
@@ -2436,7 +2429,7 @@ export class GameScene extends Phaser.Scene {
     this.player.markHurt(this.time.now, this.player.x - anomaly.x, this.player.y - anomaly.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
-    this.cameras.main.flash(110, 190, 90, 255);
+    this.flashDamage(110, 190, 90, 255);
     if (
       this.runState.stage.hp <= 0 &&
       this.runState.hasLegendary('last-carrier') &&
@@ -3041,7 +3034,7 @@ export class GameScene extends Phaser.Scene {
     this.player.markHurt(now, this.player.x - e.x, this.player.y - e.y);
     Sfx.play('hurt');
     PlatformBridge.haptic('medium');
-    this.cameras.main.flash(140, 255, 60, 100);
+    this.flashDamage(140, 255, 60, 100);
     const s = JUICE.shakeHurt;
     const impactDecision = this.impact.request('player_hit', now);
     if (impactDecision.allowCameraShake) this.shake(s.duration, s.intensity, true);
@@ -3222,6 +3215,18 @@ export class GameScene extends Phaser.Scene {
       if (!this.player.active) return;
       this.syncPlayerMutationSilhouette();
     });
+  }
+
+  private flashDamage(duration: number, r: number, g: number, b: number): void {
+    const camera = this.cameras.main;
+    const effect = camera.flashEffect;
+    if (effect.isRunning || prefersReducedMotion()) return;
+    // Phaser snapshots the initial alpha. Restore it when done: non-damage
+    // camera effects (e.g. the legendary pick) keep their original brightness.
+    const previousAlpha = effect.alpha;
+    effect.alpha = Math.min(previousAlpha, 0.14);
+    camera.once(Phaser.Cameras.Scene2D.Events.FLASH_COMPLETE, () => { effect.alpha = previousAlpha; });
+    camera.flash(duration, r, g, b);
   }
 
   private shake(duration: number, intensity: number, preGranted = false): void {
