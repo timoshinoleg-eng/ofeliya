@@ -450,22 +450,28 @@ const mark = (name, value, kind = 'real') => {
      * Bring the game back to a running, unblocked state the way a player does:
      * resolve an open level-up modal and wait for the game to run again.
      */
-    const ensureRunningGame = async (label) => {
+    const ensureRunningGame = async (label, { openManualPause = false } = {}) => {
       let last = null;
       for (let attempt = 0; attempt < 40; attempt++) {
-        const state = await page.evaluate(() => {
+        const state = await page.evaluate(openPause => {
           const ui = window.__game.scene.getScene('UI');
           const gs = window.__game.scene.getScene('Game');
-          return {
+          const before = {
             active: window.__game.scene.isActive('Game'),
             modal: Boolean(ui?.modal),
             modalOpen: Boolean(ui?.modalOpen),
             canResumeFromHost: ui?.canResumeFromHost?.() ?? null,
             awaitingChoice: Boolean(gs?.awaitingChoice),
           };
-        });
+          // A natural XP pickup can open another mutation between two protocol
+          // calls. Request manual pause in the same turn as the running check.
+          const ready = before.active && !before.modal && !before.modalOpen && before.canResumeFromHost === true &&
+            (!openPause || (!before.awaitingChoice && !gs.queuedLevels));
+          if (ready && openPause) ui.showPauseMenu();
+          return { ...before, ready, manualPaused: ui.manualPaused };
+        }, openManualPause);
         last = state;
-        if (state.active && !state.modal && !state.modalOpen && state.canResumeFromHost === true) return state;
+        if (state.ready) return state;
         try {
           await resolveLevelUpModal();
         } catch (error) {
@@ -560,7 +566,14 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 700;
       window.__p11Tg.emit('viewportChanged');
     });
-    await page.waitForFunction(() => window.__p11MenuCreates >= 1 && window.__game.scale.height === 700);
+    // Scale changes before Phaser applies the queued Menu restart. Read controls
+    // only after the create listener has observed this exact viewport.
+    const waitForMenuFrame = (width, height) => waitUntil(sceneSnapshot,
+      `the Menu to be recreated at ${width}x${height}`, size =>
+        window.__game.scale.width === size.width && window.__game.scale.height === size.height &&
+        window.__p11MenuScale?.[0] === size.width && window.__p11MenuScale?.[1] === size.height,
+      { width, height });
+    await waitForMenuFrame(390, 700);
 
     const viewportLayout = await page.evaluate(() => {
       const game = window.__game;
@@ -599,7 +612,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await page.waitForFunction(() => window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
     mark('viewport: the frame returns to 390x600 on the next virtual viewport signal', {
       scale: await page.evaluate(() => [window.__game.scale.width, window.__game.scale.height]),
     });
@@ -942,9 +955,7 @@ const mark = (name, value, kind = 'real') => {
         window.__p11Tg.viewportHeight = h;
         window.__p11Tg.emit('viewportChanged');
       }, height);
-      await waitUntil(sceneSnapshot, `the frame to reach ${width}x${height}`,
-        size => window.__game.scale.width === size.width && window.__game.scale.height === size.height,
-        { width, height });
+      await waitForMenuFrame(width, height);
       const ctas = await readStableMenuCtas();
       assert.deepEqual(ctas.scale, [width, height], `the frame must reach ${width}x${height}`);
       assert.equal(ctas.actionInteractive, true, `the action CTA must stay interactive at ${width}x${height}`);
@@ -968,8 +979,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the frame to return to 390x600',
-      () => window.__game.scale.width === 390 && window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
 
     // Teardown during an active tween: open and close the board inside the reveal animation.
     const tweenTeardown = await page.evaluate(async () => {
@@ -1059,8 +1069,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 700;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the Menu to restart under the open board',
-      () => window.__game.scale.height === 700);
+    await waitForMenuFrame(390, 700);
     const afterRestart = await page.evaluate(() => {
       const menu = window.__game.scene.getScene('Menu');
       return {
@@ -1082,8 +1091,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the frame to return to 390x600',
-      () => window.__game.scale.width === 390 && window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
 
     await page.evaluate(() => { window.__game.scene.getScene('Menu').scene.start('Game'); });
     await page.waitForFunction(() => window.__game.scene.isActive('Game') && window.__game.scene.isActive('UI'));
@@ -1404,8 +1412,8 @@ const mark = (name, value, kind = 'real') => {
     await resolveLevelUpModal();
 
     // A manual pause owns the game: the host must neither take it over nor release it.
-    await ensureRunningGame('the manual pause contract');
-    await page.evaluate(() => { window.__game.scene.getScene('UI').showPauseMenu(); });
+    const requested = await ensureRunningGame('the manual pause contract', { openManualPause: true });
+    assert.equal(requested.manualPaused, true, 'the UI must accept manual pause on an unblocked game');
     await waitUntil(sceneSnapshot, 'the manual pause menu to pause the game',
       () => window.__game.scene.isPaused('Game'));
     const manual = await page.evaluate(() => {
@@ -1425,11 +1433,24 @@ const mark = (name, value, kind = 'real') => {
         },
       };
     });
+    assert.equal(manual.before.manualPaused, true, 'a manual pause must exist before host activation');
     assert.equal(manual.after.paused, true, 'host activation must not resume a manual pause');
     assert.equal(manual.after.manualPaused, true, 'the manual pause must stay owned by the UI');
-    await page.evaluate(() => { window.__game.scene.getScene('UI').closePauseMenu(true); });
+    // A mutation may legitimately pause the very first frame after resume.
+    // Observe the actual Phaser release, then resolve any new hand via touch.
+    await page.evaluate(() => {
+      const scenes = window.__game.scene;
+      const ui = scenes.getScene('UI');
+      window.__museManualRelease = null;
+      scenes.getScene('Game').events.once('resume', () => {
+        window.__museManualRelease = { active: scenes.isActive('Game'), manualPaused: ui.manualPaused };
+      });
+      ui.closePauseMenu(true);
+    });
     await waitUntil(sceneSnapshot, 'the manual pause menu to release the game',
-      () => window.__game.scene.isActive('Game'));
+      () => Boolean(window.__museManualRelease));
+    assert.deepEqual(await page.evaluate(() => window.__museManualRelease), { active: true, manualPaused: false });
+    await ensureRunningGame('the next platform transfer');
     mark('host lifecycle: a manual pause survives deactivated -> activated', manual);
 
     // ---------------------------------------------------------------- Phase 8

@@ -25,6 +25,7 @@ import {
 import {
   drawDirectionalCombatTelegraph,
   drawRadialCombatTelegraph,
+  drawRoleCircle,
 } from './CombatTelegraphRenderer';
 import type { DangerEcho } from './DangerEcho';
 import { phaseTransitionPulse } from './BossPhaseCeremony';
@@ -822,6 +823,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   }
 
   private drawRoleTelegraph(): void {
+    const compactWebGL = this.scene.game.renderer.type === Phaser.WEBGL;
     if (!this.roleTelegraph) this.roleTelegraph = this.scene.add.graphics().setDepth(8);
     this.roleTelegraph.clear().setVisible(true).setPosition(this.x, this.y);
 
@@ -835,18 +837,20 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
         laneStart,
         laneEnd,
         'dangerous',
-        COLORS.cyan
+        COLORS.cyan,
+        compactWebGL
       );
       // A compact origin marker separates "charge starts here" from projectile trails.
       this.roleTelegraph.lineStyle(1.8, COLORS.white, 0.72);
-      this.roleTelegraph.strokeCircle(0, 0, Math.max(19, this.radius + 8));
+      drawRoleCircle(this.roleTelegraph, 0, 0, Math.max(19, this.radius + 8), false, compactWebGL);
     } else {
       drawRadialCombatTelegraph(
         this.roleTelegraph,
         this.roleRadialRadius(),
         'dangerous',
         COLORS.orange,
-        0.035
+        0.035,
+        compactWebGL
       );
     }
   }

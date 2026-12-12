@@ -98,10 +98,30 @@ async function run(browser, { profile, wait, shield, keyboard, hp, reduced = fal
     const touch = (type, offset) => session.send('Input.dispatchTouchEvent', {
       type, touchPoints: type === 'touchEnd' ? [] : [{ id: 2, x: width / 4 + offset, y: height * 0.85 }],
     });
+    if (shield) {
+      // Capture the first move after the stick listener, in the same event.
+      // A natural level-up can reset joy before the next browser round trip.
+      await page.evaluate(() => {
+        const game = window.__game, ui = game.scene.getScene('UI');
+        ui.input.once('pointerdown', down => {
+          const id = down.id, startX = down.x;
+          ui.input.once('pointermove', move => {
+            window.firstStickMove = {
+              held: move.isDown && move.id === id,
+              dx: move.x - startX,
+              x: game.registry.get('joy')?.x,
+              blocked: ui.uiBlocked,
+            };
+          });
+        });
+      });
+    }
     await touch('touchStart', 0);
     if (shield) {
       await touch('touchMove', 30);
-      assert.ok(await page.evaluate(() => window.__game.registry.get('joy').x > 0),'first touch owns stick');
+      const move = await page.evaluate(() => window.firstStickMove);
+      assert.ok(move?.held && move.dx > 0 && move.x > 0 && !move.blocked,
+        'first touch owns stick: ' + JSON.stringify(move));
     }
     await touch('touchEnd', 0);
   }

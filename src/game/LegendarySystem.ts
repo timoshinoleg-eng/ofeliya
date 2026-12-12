@@ -1,6 +1,7 @@
 import type { RunState } from './RunState';
 import type { EvolutionId, UpgradeDef, UpgradeFamily } from './UpgradeSystem';
 import type { RunRng } from './RunRng';
+import { HEART_SAFE_POCKET } from './HeartPacing';
 
 export type LegendaryId =
   | 'split-geometry'
@@ -41,8 +42,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'split-geometry',
     title: 'ГЕОМЕТРИЯ РАСКОЛА',
-    effect: 'Первое попадание делит снаряд на две копии под ±32°',
-    desc: 'Копии наносят 45% урона. Максимум две генерации; число копий ограничено.',
+    effect: 'При первом попадании до 2 копий под углом ±32°',
+    desc: 'Нужен Гипершип. Каждая копия наносит 45% урона. До двух делений.',
     archetype: 'projectile',
     stage: 'any',
     weight: 1,
@@ -54,8 +55,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'lysis-chain',
     title: 'ЦЕПЬ ЛИЗИСА',
-    effect: 'Разрыв мембраны добивает две ближайшие цели за пределами первичной волны',
-    desc: 'Вторичный импульс наносит 30% урона от лизиса с короткой задержкой; цепь не повторяется.',
+    effect: 'Урон по 1–2 ближайшим целям: 30% от лизиса',
+    desc: 'Нужна Сингулярность. Бьёт за краем взрыва без повторов.',
     archetype: 'lysis',
     stage: 'any',
     weight: 1,
@@ -67,8 +68,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'zero-point',
     title: 'НУЛЕВАЯ ТОЧКА',
-    effect: 'Каждые 12 секунд опасная группа стягивается в сингулярность',
-    desc: 'Притяжение длится 2,5 секунды. Главные клетки не двигаются; остальные клетки поблизости стягиваются к точке.',
+    effect: 'Раз в 12 с стягивает врагов на 2,5 с',
+    desc: 'Стягивает к ближайшему врагу. Боссов не сдвигает.',
     archetype: 'control',
     stage: 'any',
     weight: 0.9,
@@ -80,8 +81,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'core-predator',
     title: 'ХИЩНИК ЯДРА',
-    effect: 'Четыре последовательных попадания открывают уязвимое ядро на 1,5 секунды',
-    desc: 'По открытому ядру урон +75%. Обычные клетки бонус не получают.',
+    effect: 'Затем урон снарядов по цели +75% на 1,5 с',
+    desc: 'Попади 4 раза по одному боссу или элите. Паузы до 1,6 с.',
     archetype: 'boss',
     stage: 'any',
     weight: 1,
@@ -93,8 +94,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'myocardial-rhythm',
     title: 'РИТМ МИОКАРДА',
-    effect: 'Первое попадание после удара ПУЛЬСА выпускает усиленную КРУГОВУЮ ВОЛНУ',
-    desc: 'Только в СЕРДЦЕ. Окно 650 мс, расходуется один раз за удар пульса.',
+    effect: 'Первое попадание снарядом бьёт и по соседним врагам',
+    desc: `В момент пульса будь в безопасной зоне. Окно: ${HEART_SAFE_POCKET.legendaryWindowMs} мс.`,
     archetype: 'heartbeat',
     stage: 'heart',
     weight: 1.15,
@@ -106,8 +107,8 @@ export const LEGENDARIES: readonly LegendaryDefinition[] = [
   {
     id: 'last-carrier',
     title: 'ПОСЛЕДНИЙ НОСИТЕЛЬ',
-    effect: 'Один раз за забег предотвращает гибель и оставляет 1 прочности',
-    desc: 'Экран очищается от обычных врагов, РНК уменьшается на 25%, форма мутации длится 8 секунд.',
+    effect: 'Один раз спасёт от гибели. Прочность: 1.',
+    desc: 'Враги, кроме босса, исчезают. Потеряешь 25% РНК уровня.',
     archetype: 'survival',
     stage: 'any',
     weight: 0.72,
