@@ -12,8 +12,8 @@ export interface EvolutionDef {
   id: EvolutionId;
   name: string;
   effect: string;
-  desc: string;
   recipe: string;
+  cardRecipe?: string;
   eligible: (s: RunState) => boolean;
 }
 
@@ -21,25 +21,23 @@ export const EVOLUTIONS: EvolutionDef[] = [
   {
     id: 'prism',
     name: EVOLUTION_NAMES.prism,
-    effect: 'Шиповые белки удлиняются · пробивание +1',
-    desc: 'Вирусные частицы получают агрессивный светящийся след и глубже проходят через иммунные клетки.',
+    effect: 'Пробивание +1. Может выпасть «Геометрия раскола».',
     recipe: 'БЕЛКОВЫЕ ШИПЫ III + ПРОНИКНОВЕНИЕ II',
     eligible: (s) => s.stackOf('dmg') >= 3 && s.stackOf('pierce') >= 2,
   },
   {
     id: 'halo',
     name: EVOLUTION_NAMES.halo,
-    effect: 'Капсид формирует многослойную защитную оболочку',
-    desc: 'Орбитальные белковые фрагменты синхронизируются в заметный внешний слой штамма.',
+    effect: 'Новый облик спутников. Защита не меняется.',
     recipe: 'КАПСИДНЫЕ СПУТНИКИ III + ПОДВИЖНОСТЬ/РЕПЛИКАЦИЯ II',
+    cardRecipe: 'Спутники III + (скорость II или репликация II)',
     eligible: (s) =>
       s.stackOf('orbit') >= 3 && (s.stackOf('speed') >= 2 || s.stackOf('rate') >= 2),
   },
   {
     id: 'singularity',
     name: EVOLUTION_NAMES.singularity,
-    effect: 'Круговой импульс наносит урон и отбрасывает врагов',
-    desc: 'Каждая круговая волна наносит урон и отбрасывает обычных врагов рядом. Боссы получают урон без перемещения.',
+    effect: 'Новый вид волны. Может выпасть «Цепь лизиса».',
     recipe: 'МЕМБРАННЫЙ ИМПУЛЬС III + РНК-АФФИНИТЕТ II',
     eligible: (s) => s.stackOf('nova') >= 3 && s.stackOf('magnet') >= 2,
   },
@@ -60,7 +58,7 @@ function toChoice(def: EvolutionDef): UpgradeDef {
     id: `evo:${def.id}`,
     shortName: def.name,
     name: def.effect,
-    desc: `${def.recipe}\n${def.desc}`,
+    desc: def.cardRecipe ?? def.recipe,
     max: 1,
     family: 'weapon',
     rarity: 'rare',

@@ -5,7 +5,8 @@ import {
   type UpgradeFamily,
   type UpgradeRarity,
 } from './UpgradeSystem';
-import { fmtInt } from './UiFormat';
+import type { RunResult } from './RunContracts';
+import { fmtInt, NBSP, toTitleCase } from './UiFormat';
 
 /**
  * Player-visible RU copy catalog for interface surfaces that previously carried
@@ -85,6 +86,25 @@ export function formatBuildSummary(stacks: Record<string, number>): string {
     .slice(0, BUILD_SUMMARY_LIMIT)
     .map(([id, n]) => `${BUILD_SUMMARY_LABELS[id] ?? id.toUpperCase()} ${n}`)
     .join(' · ');
+}
+
+// A stage reset clears ordinary mutations. Never sum their levels across stages,
+// and never count the current stage twice if it was already captured at finish.
+export function formatStagePicks(result: Pick<RunResult, 'stacks' | 'stageBuilds' | 'stageId'>): string {
+  const titles = { bloodstream: 'Кровоток', heart: 'Сердце' };
+  const levels = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  const labels: Record<string, string> = { ...BUILD_SUMMARY_LABELS, regen: 'РЕГЕНЕРАЦИЯ', multi: 'ЗАЛП' };
+  const lines: string[] = [];
+  for (const stage of ['bloodstream', 'heart'] as const) {
+    const stacks = result.stageBuilds?.[stage]?.stacks ?? (result.stageId === stage ? result.stacks : {});
+    const picked = UPGRADES
+      .filter(({ id, max }) => Number.isInteger(stacks[id]) && stacks[id] > 0 && stacks[id] <= max)
+      .sort((a, b) => stacks[b.id] - stacks[a.id])
+      .map(({ id }) => toTitleCase(labels[id]) + NBSP + levels[stacks[id]]);
+    if (Number.isInteger(stacks.heal) && stacks.heal > 0) picked.push(`Лечение${NBSP}×${stacks.heal}`);
+    if (picked.length) lines.push(`${titles[stage]}: ${picked.join(' · ')}`);
+  }
+  return lines.join('\n');
 }
 
 /* ------------------------------------------------------------------------- *
