@@ -61,6 +61,9 @@ export class ShortMissionRun {
   private inside = false;
   private message = '';
   private messageUntil = 0;
+  // Cosmetic and attempt-local. Never part of the objective, store or save.
+  private exitHp?: number;
+  private missedMastery = false;
   rnaGained = 0;
   waiting = true;
   write: MissionWrite | null = null;
@@ -70,6 +73,13 @@ export class ShortMissionRun {
   }
 
   get state() { return this.controller.state; }
+
+  get masteryEarned(): boolean {
+    if (this.state.status === 'playing' || this.missedMastery) return false;
+    // A first-try break counts even if the following fight was lost.
+    if (this.request.id === 'shield') return this.state.shieldBroken;
+    return this.request.id === 'rna' && !!this.exit && this.state.status === 'won';
+  }
 
   get notice(): string {
     return this.state.status === 'playing' && this.state.elapsedMs < this.messageUntil ? this.message : '';
@@ -172,6 +182,7 @@ export class ShortMissionRun {
 
   startMoving(scene: GameScene): void {
     if (!this.waiting || !scene.sys.isActive() || document.hidden || this.state.status !== 'playing') return;
+    if (this.exit) this.exitHp = scene.runState.stage.hp;
     this.waiting = false;
     scene.physics.world.resume();
   }
@@ -181,7 +192,16 @@ export class ShortMissionRun {
   }
 
   advance(scene: GameScene, activeDeltaMs: number): boolean {
-    if (this.waiting || this.state.status !== 'playing' || !Number.isFinite(activeDeltaMs) || activeDeltaMs <= 0) return false;
+    if (this.state.status !== 'playing') return false;
+    const hp = scene.runState.stage.hp;
+    const active = !this.waiting && Number.isFinite(activeDeltaMs) && activeDeltaMs > 0;
+    if (this.exit && Number.isFinite(hp)) {
+      // Compare real HP on every active step, including the one reaching the
+      // exit. Contact during i-frames and inactive intervals are not damage.
+      if (active && this.exitHp !== undefined && hp < this.exitHp) this.missedMastery = true;
+      this.exitHp = hp;
+    }
+    if (!active) return false;
     const { player } = scene;
     const exitReached = !!this.exit &&
       Math.hypot(player.x - this.exit.x, player.y - this.exit.y) <= EXIT_RADIUS;
@@ -189,7 +209,7 @@ export class ShortMissionRun {
     const burst = this.pendingBurst;
     this.pendingBurst = undefined;
     const state = this.controller.advance({
-      activeDeltaMs, hp: scene.runState.stage.hp, rnaGained: this.rnaGained, exitReached,
+      activeDeltaMs, hp, rnaGained: this.rnaGained, exitReached,
       activatedSite: this.pendingSite,
       markedShieldBroken: burst === 'hit', markedTargetDefeated: this.target?.defeated,
     });
@@ -211,6 +231,7 @@ export class ShortMissionRun {
       if (state.rna >= def.rnaTarget && !this.exit) {
         const body = player.body as Phaser.Physics.Arcade.Body;
         this.exit = exitPoint(player, body.velocity, scene.runSeed);
+        this.exitHp = scene.runState.stage.hp; // after any same-frame HP reinforcement
       }
     }
     if (def.id === 'shield' && state.activatedMask === 3) {
@@ -220,6 +241,7 @@ export class ShortMissionRun {
         this.burstCell = undefined;
         this.notify('Щит разрушен');
       } else if (burst === 'miss') {
+        this.missedMastery = true;
         this.markBurstCell(scene);
         this.notify('Мимо! Заряд сохранён');
       }

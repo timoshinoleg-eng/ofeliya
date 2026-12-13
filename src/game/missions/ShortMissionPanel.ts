@@ -39,6 +39,7 @@ export function missionProgress(run: ShortMissionRun): string {
 function showPanel(
   scene: Phaser.Scene, keyboard: MenuKeyboard, title: string, subtitle: string,
   options: Option[], back: () => void,
+  extra?: { name: 'mission-optional' | 'mission-mastery'; text: string },
 ): () => void {
   const { width: w, height: h } = scene.scale;
   const width = Math.min(w - 32, 384);
@@ -55,10 +56,14 @@ function showPanel(
       color, align: 'center', wordWrap: { width: width - 16 },
     }).setOrigin(0.5).setResolution(2);
     layer.add(label);
+    return label;
   }
 
-  text(first - 119, title, w < 360 ? 20 : 23, VISUAL_TEXT.ivory, true);
-  text(first - 69, subtitle, 13, VISUAL_TEXT.host);
+  // Keep the optional line visually separate from the first upgrade card.
+  const headerY = first - (extra && options.length === 4 ? 6 : 0);
+  text(headerY - 119, title, w < 360 ? 20 : 23, VISUAL_TEXT.ivory, true);
+  text(headerY - (extra ? 80 : 69), subtitle, 13, VISUAL_TEXT.host);
+  if (extra) text(headerY - 53, extra.text, 12, VISUAL_TEXT.warning).setName(extra.name);
   options.forEach((option, i) => {
     const y = first + i * spacing;
     const height = option.detail ? spacing - 7 : Math.min(55, spacing - 8);
@@ -99,15 +104,17 @@ export function showMissionCatalog(
   const dismiss = () => { close?.(); dismissed(); };
   const choices = (m: Definition) => {
     close?.();
-    const prompt = m.id === 'rna' ? 'На ' + Math.ceil(m.rnaTarget / 2) + ' РНК усиление повторится.' :
-      m.id === 'shield' ? 'Две клетки усилят лизис. Заманите цель в круг.' : objective(m);
+    const prompt = m.id === 'rna' ? 'При ' + Math.ceil(m.rnaTarget / 2) + ' РНК бонус сработает ещё раз.' :
+      m.id === 'shield' ? 'Лопните 2 клетки. Ведите цель в круг.' : objective(m);
+    const optional = m.id === 'rna' ? 'По желанию: от ' + m.rnaTarget + ' РНК до выхода без урона'
+      : m.id === 'shield' ? 'По желанию: сбить щит с первой попытки' : '';
     close = showPanel(scene, keyboard, m.title, prompt + '\nВыберите одно улучшение.', [
       ...START_CHOICES.map(item => ({
         name: 'mission-choice-' + item.id, title: item.shortName, detail: item.name,
         tap: () => start({ id: m.id, upgrade: item.id }),
       })),
       { name: 'mission-back', title: 'Другие миссии', tap: catalog },
-    ], catalog);
+    ], catalog, optional ? { name: 'mission-optional', text: optional } : undefined);
   };
   const catalog = () => {
     close?.();
@@ -148,5 +155,8 @@ export function showMissionResult(
       { name: 'mission-retry', title: 'Повторить', tap: () => leave(m.id) },
       { name: 'mission-again', title: 'Выбрать другую', tap: () => leave('catalog') },
       { name: 'mission-done', title: 'В меню', tap: back },
-    ], back);
+    ], back, run.masteryEarned ? {
+      name: 'mission-mastery',
+      text: m.id === 'rna' ? 'Мастерство · выход без урона' : 'Мастерство · щит с первой попытки',
+    } : undefined);
 }

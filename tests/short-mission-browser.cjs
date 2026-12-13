@@ -118,11 +118,28 @@ async function check(browser, width, height) {
         /^ofeliya[._]/.test(k) && !k.startsWith('ofeliya.short-mission.') && k !== 'ofeliya_startup_trace_history_v1'));
       assert.deepEqual(writes, [], 'campaign or other persistent changes during mission');
     };
+    const checkExtra = async (scene, expected) => {
+      const result = await page.evaluate(scene => {
+        const items = window.find(scene,'mission-panel').list;
+        const extra = items.find(o => o.name === (scene === 'UI' ? 'mission-mastery' : 'mission-optional'));
+        if (!extra) return null;
+        const b = extra.getBounds();
+        const subtitle = items[2].getBounds();
+        const title = items[1].getBounds();
+        const btn = items.find(o => o.input && o.name.startsWith('mission-')).getBounds();
+        return {text:extra.text, inBounds:b.left >= 4 && b.right <= innerWidth-4 &&
+          title.bottom + 2 <= subtitle.top && subtitle.bottom + 2 <= b.top && b.bottom + 7 <= btn.top};
+      }, scene);
+      assert.deepEqual(result, expected ? {text:expected, inBounds:true} : null, 'optional challenge bounds and copy');
+    };
     const open = async (id, from = 'menu') => {
       await clean();
       if (from === 'menu') await tap('mission-catalog');
       if (from === 'menu') await snap('catalog');
       if (from !== 'retry') await tap('mission-' + id);
+      await checkExtra('Menu', id === 'rna' ? 'По желанию: от 50 РНК до выхода без урона'
+        : id === 'shield' ? 'По желанию: сбить щит с первой попытки' : null);
+      if (id !== 'survive' && from !== 'retry') await snap('choices-' + id);
       if (from === 'menu') await snap('choices');
       await page.evaluate(() => window.__game.registry.set('runSeedOverride','short-mission-qa-20261213'));
       await tap('mission-choice-dmg');
@@ -143,7 +160,7 @@ async function check(browser, width, height) {
       await page.touchscreen.tap(width/2,height*0.72);
       await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.state.elapsedMs > 0);
     };
-    const finish = async (id, outcome, saved = outcome === 'won' ? 'saved' : null) => {
+    const finish = async (id, outcome, saved = outcome === 'won' ? 'saved' : null, skill = null) => {
       await page.waitForFunction(() => window.find('UI','mission-retry')?.input?.enabled);
       await snap('result-' + id + '-' + outcome + (saved === 'unavailable' ? '-denied' : ''));
       const result = await missionData(id);
@@ -153,6 +170,7 @@ async function check(browser, width, height) {
       assert.equal(count, outcome === 'won' ? 1 : 0, 'unexpected repeated or missing mission write');
       assert.equal(await page.evaluate(() => !!window.__game.registry.get('runResult')),false);
       await isolated();
+      await checkExtra('UI', skill ? 'Мастерство · ' + skill : null);
       console.log(width,id,outcome,result.reason,result.elapsedMs);
     };
     const nearlyOutOfTime = () => page.evaluate(() => {
@@ -206,9 +224,14 @@ async function check(browser, width, height) {
     }, value);
     const dmg = () => page.evaluate(() => window.__game.scene.getScene('Game').runState.stage.damageMul);
     await open('rna','catalog');
-    await page.evaluate(() => {
+    // Isolate the clean-exit fixture. The same seed does not guarantee
+    // identical contacts under different browser frame timings. No teleport:
+    // keep the original keyboard maneuver and check unchanged HP explicitly.
+    const cleanHp = await page.evaluate(() => {
       const s = window.__game.scene.getScene('Game');
+      s.player.hurtUntil=s.time.now + 30000;
       s.spawnGem(s.player.x,s.player.y,50);
+      return s.runState.stage.hp;
     });
     await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.exit);
     assert.equal((await missionData()).status,'playing');
@@ -226,8 +249,9 @@ async function check(browser, width, height) {
     assert.ok(turn.length >= 450 && turn.length <= 600, 'requires a distinct short maneuver');
     await snap('rna-exit');
     await page.keyboard.down(turn.key);
-    await finish('rna','won');
+    await finish('rna','won','saved','выход без урона');
     await page.keyboard.up(turn.key);
+    assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').runState.stage.hp),cleanHp);
     await tap('mission-retry','UI');
     await menu();
     await open('rna','retry');
@@ -238,6 +262,28 @@ async function check(browser, width, height) {
       },amount);
       await page.waitForFunction(n => window.__game.scene.getScene('Game').shortMission.state.rna >= n,total);
     };
+    // A genuine contact in the final section costs the distinction, never
+    // the primary objective. Reject storage so the original local record stays.
+    await pickup(50,50);
+    await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.exit);
+    const full = await page.evaluate(() => {
+      const g = window.__game.scene.getScene('Game');
+      window.missionDenied = true;
+      g.player.hurtUntil = 0;
+      g.spawnEnemy('swarm',g.player.x,g.player.y,false);
+      return g.runState.stage.hp;
+    });
+    await page.waitForFunction(h => window.__game.scene.getScene('Game').runState.stage.hp < h,full);
+    await page.evaluate(() => {
+      const g = window.__game.scene.getScene('Game'), exit=g.shortMission.exit;
+      g.player.body.reset(exit.x,exit.y);
+    });
+    await finish('rna','won','unavailable');
+    assert.ok((await page.evaluate(() => window.__game.scene.getScene('Game').runState.stage.hp)) < full);
+    await page.evaluate(() => { window.missionDenied = false; });
+    await tap('mission-retry','UI');
+    await menu();
+    await open('rna','retry');
     await pickup(24,24);
     assert.equal(await dmg(),1.25);
     await pickup(2,26);
@@ -342,6 +388,21 @@ async function check(browser, width, height) {
     }, undefined, { timeout: 30000 });
     await finish('shield','won');
     assert.equal((await missionData()).shieldBroken, true);
+    await tap('mission-retry','UI');
+    await menu();
+    await open('shield','retry');
+    assert.equal((await missionData()).activatedMask, 0);
+    await arrive(1);
+    await arrive(2);
+    await page.evaluate(() => {
+      const g = window.__game.scene.getScene('Game'), m = g.shortMission, host = m.burstCell;
+      g.player.body.reset(host.x,host.y);
+      m.target.body.reset(host.x + 125,host.y);
+    });
+    await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.state.shieldBroken);
+    // Lose the fight after the clean first break. No extra result is stored.
+    await page.evaluate(() => { window.__game.scene.getScene('Game').runState.stage.hp = 0; });
+    await finish('shield','lost',null,'щит с первой попытки');
     await tap('mission-retry','UI');
     await menu();
     await open('shield','retry');

@@ -186,3 +186,97 @@ test('survival is still the unmodified two minute comparison',()=>{
   assert.equal(run.burstCell,undefined);
   tick(60000); assert.equal(run.state.status,'won');
 });
+
+test('RNA mastery measures actual HP loss only on the exit leg, including the arrival frame', () => {
+  for (const when of ['before', 'earlier', 'arrival', 'paused', 'none']) {
+    const {run,tick,stage,scene} = setup('rna','hp');
+    assert.equal(run.masteryEarned,false);
+    tick(20,24);
+    if (when === 'before') stage.hp -= 30;
+    tick(20,31); // jump over both thresholds; the starter heals before the leg
+    assert.ok(run.exit);
+    assert.equal(run.state.rna,55);
+    if (when === 'earlier') {
+      stage.hp -= 0.01;
+      tick(16);
+      stage.hp = stage.maxHp; // a heal must not reverse the lost distinction
+    }
+    if (when === 'paused') {
+      run.awaitGesture(scene);
+      stage.hp -= 1;
+      tick(2500);
+      run.waiting=false;
+      tick(12);
+    }
+    if (when === 'none') {
+      scene.player.hurtUntil = 1000; // contact / visual feedback, no actual loss
+      tick(2);
+    }
+    Object.assign(scene.player,run.exit);
+    if (when === 'arrival') stage.hp -= 1;
+    assert.equal(tick(run.state.remainingMs),true);
+    assert.equal(run.state.status,'won');
+    const clean = !['earlier', 'arrival'].includes(when);
+    assert.equal(run.masteryEarned,clean,when);
+    stage.hp = 0;
+    tick();
+    assert.equal(run.masteryEarned,clean,'final outcome is stable');
+  }
+});
+
+test('no RNA mastery for an unfinished exit or a timed out, invalid or dead arrival', () => {
+  for (const ending of ['timeout','dead','no-exit']) {
+    const {run,tick,scene,stage}=setup('rna');
+    tick(1,50);
+    assert.equal(run.masteryEarned,false);
+    if (ending !== 'no-exit') Object.assign(scene.player,run.exit);
+    if (ending === 'dead') stage.hp=0;
+    assert.equal(tick(run.state.remainingMs + (ending === 'timeout' ? 1 : 0)),true);
+    assert.equal(run.state.status,'lost');
+    assert.equal(run.masteryEarned,false);
+  }
+  const control = setup('survive');
+  control.tick(120000);
+  assert.equal(control.run.masteryEarned,false);
+});
+
+test('first marked shield burst earns a distinction on the result even if the pursuer wins', () => {
+  for (const first of [true,false]) for (const win of [true,false]) {
+    const {run,tick,stage,prepare,lyse}=setup('shield');
+    const initial=writes;
+    prepare();
+    lyse(111);
+    lyse(run.burstCell.id,0); // zero damage, not a real attempt
+    tick();
+    if (!first) {
+      lyse(run.burstCell.id);
+      tick();
+      assert.equal(run.state.shieldBroken,false);
+    }
+    const cell = run.burstCell;
+    run.target.x=cell.x + 150; run.target.y=cell.y;
+    lyse(cell.id);
+    tick();
+    assert.equal(run.state.shieldBroken,true);
+    assert.equal(run.masteryEarned,false,'result only');
+    if (win) run.target.takeDamage(85); else stage.hp=0;
+    tick();
+    assert.equal(run.state.status,win ? 'won' : 'lost');
+    assert.equal(run.masteryEarned,first);
+    assert.equal(writes,initial + Number(win),'no storage of mastery');
+    assert.equal(setup('shield').run.masteryEarned,false,'retry is clean');
+  }
+});
+
+test('shield mastery never counts a burst beyond the active clock boundary', () => {
+  for (const extra of [0,1]) {
+    const {run,tick,prepare,lyse}=setup('shield');
+    prepare();
+    const cell=run.burstCell;
+    run.target.x=cell.x; run.target.y=cell.y;
+    lyse(cell.id);
+    tick(run.state.remainingMs+extra);
+    assert.equal(run.state.reason,'timeout');
+    assert.equal(run.masteryEarned,!extra);
+  }
+});
