@@ -1312,7 +1312,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onHostCellLysis(event: HostCellLysisEvent): void {
-    this.shortMission?.onHostLysis(event.interactionId);
+    this.shortMission?.onHostLysis(event);
     this.runState.recordHostCellInfected();
     this.hostCellsCompletedThisRun += 1;
     const hadContextualHint =

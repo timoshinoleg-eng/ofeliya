@@ -200,6 +200,11 @@ async function check(browser, width, height) {
     await finish('survive','lost');
     await tap('mission-again','UI');
     await menu();
+    const phase = async value => page.waitForFunction(value => {
+      const label = window.find('UI','mission-objective');
+      return label && label.width <= window.innerWidth - 8 && label.text.includes(value);
+    }, value);
+    const dmg = () => page.evaluate(() => window.__game.scene.getScene('Game').runState.stage.damageMul);
     await open('rna','catalog');
     await page.evaluate(() => {
       const s = window.__game.scene.getScene('Game');
@@ -208,6 +213,8 @@ async function check(browser, width, height) {
     await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.exit);
     assert.equal((await missionData()).status,'playing');
     assert.equal((await missionData()).rna,50);
+    await phase('Урон снарядов +25%');
+    assert.equal(await dmg(),1.25**2);
     assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').awaitingChoice), false);
     const turn = await page.evaluate(() => {
       const g = window.__game.scene.getScene('Game');
@@ -224,15 +231,29 @@ async function check(browser, width, height) {
     await tap('mission-retry','UI');
     await menu();
     await open('rna','retry');
+    const pickup = async (amount,total) => {
+      await page.evaluate(amount => {
+        const s = window.__game.scene.getScene('Game');
+        s.spawnGem(s.player.x,s.player.y,amount);
+      },amount);
+      await page.waitForFunction(n => window.__game.scene.getScene('Game').shortMission.state.rna >= n,total);
+    };
+    await pickup(24,24);
+    assert.equal(await dmg(),1.25);
+    await pickup(2,26);
+    await phase('Урон снарядов +25%');
+    await snap('rna-boost');
+    assert.equal(await dmg(),1.25**2);
+    const earned = await missionData();
+    await pickup(1,27);
+    assert.equal(await dmg(),1.25**2);
+    assert.ok((await missionData()).elapsedMs > earned.elapsedMs);
+    assert.equal((await missionData()).waiting,false);
     await nearlyOutOfTime();
     await finish('rna','lost');
     await tap('mission-again','UI');
     await menu();
     await open('shield','catalog');
-    const phase = async value => page.waitForFunction(value => {
-      const label = window.find('UI','mission-objective');
-      return label && label.width <= window.innerWidth - 8 && label.text.includes(value);
-    }, value);
     await phase('0/2');
     const arrive = async bit => {
       const before = (await missionData()).activatedMask;
@@ -246,18 +267,18 @@ async function check(browser, width, height) {
       },bit);
       assert.equal(cells, before ? 1:2);
       await page.waitForFunction(mask => window.__game.scene.getScene('Game').shortMission.state.activatedMask === mask, before | bit);
-      assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').hostCells.objectiveIds.size), cells-1);
+      assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').hostCells.objectiveIds.size), before ? 1 : cells-1);
       if (!before) {
         await page.evaluate(bit => {
           const g = window.__game.scene.getScene('Game'), m = g.shortMission;
           const already = m.sites.find(mark => mark.bit === bit);
-          m.onHostLysis(already.id);
-          m.onHostLysis(-1);
+          m.onHostLysis({interactionId:already.id, damage:26});
+          m.onHostLysis({interactionId:-1, damage:26});
         },bit);
         await page.waitForTimeout(130);
         assert.equal((await missionData()).activatedMask, bit);
       }
-      await phase(before ? 'Лопните клетку' : '1/2');
+      await phase(before ? 'Лизис усилен' : '1/2');
       await snap('shield-' + (before ? 'target':'second'));
     };
     await arrive(2);
@@ -270,10 +291,32 @@ async function check(browser, width, height) {
       if (!target.active || target.hp !== initial) throw Error('unbroken marked target was damaged');
       // Only position the actors. Actual host infection, lysis, bullets and kill
       // must flow through HostCellSystem and the normal player fire loop.
-      const host = s.hostCells.snapshot().cells.filter(cell => cell.active)
-        .sort((a,b) => Math.hypot(a.x-s.player.x,a.y-s.player.y) - Math.hypot(b.x-s.player.x,b.y-s.player.y))[0];
+      const host = s.shortMission.burstCell;
+      if (!s.hostCells.objectiveIds.has(host.id)) throw Error('no marked charge');
+      window.firstTrap = host.id;
       s.player.body.reset(host.x,host.y);
-      target.body.reset(host.x + 115, host.y);
+      target.body.reset(host.x + 420, host.y);
+    });
+    await phase('Мимо! Заряд сохранён');
+    assert.equal((await missionData()).shieldBroken,false);
+    await snap('shield-miss');
+    await page.evaluate(() => {
+      const s = window.__game.scene.getScene('Game'), m = s.shortMission, host = m.burstCell;
+      if (host.id===window.firstTrap || !s.hostCells.objectiveIds.has(host.id) || s.hostCells.objectiveIds.size !== 1)
+        throw Error('charge not rearmed');
+      if (m.target.hp !== 85 || m.target.broken) throw Error('wrong burst broke the shield');
+      s.player.body.reset(host.x,host.y);
+      m.target.body.reset(host.x + 130, host.y);
+    });
+    await phase('Щит в круге');
+    await snap('shield-window');
+    await page.waitForFunction(() => {
+      const s=window.__game.scene.getScene('Game');
+      return s.shortMission.state.shieldBroken && s.hostCells.objectiveIds.size===0;
+    });
+    await page.evaluate(() => {
+      const s=window.__game.scene.getScene('Game');
+      if (s.shortMission.burstCell || s.shortMission.waiting) throw Error('spurious pause or retained charge');
     });
     await page.waitForFunction(() => window.__game.scene.getScene('Game').shortMission.state.shieldBroken);
     await phase('Добейте отмеченную цель');

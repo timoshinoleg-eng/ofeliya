@@ -20,10 +20,15 @@ function objective(m: Definition): string {
 
 export function missionProgress(run: ShortMissionRun): string {
   const s = run.state, m = run.controller.definition;
-  if (m.id === 'rna') return s.rna >= m.rnaTarget ? 'Войдите в зону выхода' : 'Соберите РНК: ' + s.rna + ' / ' + m.rnaTarget;
+  const feedback = run.notice && !run.waiting ? '\n' + run.notice : '';
+  if (m.id === 'rna') {
+    const goal = s.rna >= m.rnaTarget ? 'Войдите в зону выхода' : 'Соберите РНК: ' + s.rna + ' / ' + m.rnaTarget;
+    return goal + feedback;
+  }
   if (m.id === 'shield') {
     if (s.activatedMask !== 3) return 'Задержитесь в клетке · ' + (s.activatedMask ? 1 : 0) + '/2';
-    return s.shieldBroken ? 'Добейте отмеченную цель' : 'Лопните клетку у цели со щитом';
+    if (s.shieldBroken) return 'Добейте отмеченную цель' + feedback;
+    return (run.inLysisWindow ? 'Щит в круге · займите клетку' : 'Заманите цель со щитом в круг') + feedback;
   }
   return 'Продержитесь до конца волны';
 }
@@ -93,7 +98,9 @@ export function showMissionCatalog(
   const dismiss = () => { close?.(); dismissed(); };
   const choices = (m: Definition) => {
     close?.();
-    close = showPanel(scene, keyboard, m.title, objective(m) + '\nВыберите одно улучшение.', [
+    const prompt = m.id === 'rna' ? 'На ' + Math.ceil(m.rnaTarget / 2) + ' РНК усиление повторится.' :
+      m.id === 'shield' ? 'Две клетки усилят лизис. Заманите цель в круг.' : objective(m);
+    close = showPanel(scene, keyboard, m.title, prompt + '\nВыберите одно улучшение.', [
       ...START_CHOICES.map(item => ({
         name: 'mission-choice-' + item.id, title: item.shortName, detail: item.name,
         tap: () => start({ id: m.id, upgrade: item.id }),

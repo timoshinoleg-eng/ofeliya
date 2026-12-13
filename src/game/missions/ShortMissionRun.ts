@@ -3,7 +3,7 @@ import { Enemy, type EnemyDamageSource } from '../Enemy';
 import { generateRunSeed } from '../RunRng';
 import { UPGRADES } from '../UpgradeSystem';
 import type { GameScene } from '../../scenes/GameScene';
-import type { HostCellSystem } from '../../systems/HostCellSystem';
+import type { HostCellLysisEvent, HostCellSystem } from '../../systems/HostCellSystem';
 import { exitPoint, shieldSites, SHORT_MISSIONS, ShortMission, type ShortMissionId } from './ShortMission';
 import { ShortMissionStore, type MissionWrite } from './ShortMissionStore';
 
@@ -33,11 +33,9 @@ class ShieldTarget extends Enemy {
   defeated = false;
 
   override takeDamage(amount: number, kx = 0, ky = 0, source: EnemyDamageSource = 'standard'): number {
-    if (!this.active) return 0;
-    if (!this.broken) {
-      if (source === 'lysis' && amount > 0) this.broken = true;
-      return 0;
-    }
+    // Damage alone cannot identify *which* host ruptured. The marked
+    // cell consumes its burst at the end of the active frame instead.
+    if (!this.active || !this.broken) return 0;
     const damage = super.takeDamage(amount, kx, ky, source);
     if (this.hp <= 0) this.defeated = true;
     return damage;
@@ -58,8 +56,10 @@ export class ShortMissionRun {
   private pendingSite?: 1 | 2;
   private hosts?: HostCellSystem;
   private enemies?: Phaser.Physics.Arcade.Group;
-  private nearHost?: { x: number; y: number };
-  private nextHostCheck = 0;
+  private burstCell?: { x: number; y: number; id: number; radius: number };
+  private pendingBurst?: 'hit' | 'miss';
+  private message = '';
+  private messageUntil = 0;
   rnaGained = 0;
   waiting = true;
   write: MissionWrite | null = null;
@@ -70,8 +70,27 @@ export class ShortMissionRun {
 
   get state() { return this.controller.state; }
 
-  begin(scene: GameScene, enemies: Phaser.Physics.Arcade.Group, hosts: HostCellSystem): void {
+  get notice(): string {
+    return this.state.status === 'playing' && this.state.elapsedMs < this.messageUntil ? this.message : '';
+  }
+
+  private notify(text: string): void {
+    this.message = text;
+    this.messageUntil = this.state.elapsedMs + 4000;
+  }
+
+  get inLysisWindow(): boolean {
+    const cell = this.burstCell, target = this.target;
+    return !!cell && !!target?.active && !target.broken &&
+      Math.hypot(target.x - cell.x, target.y - cell.y) <= cell.radius;
+  }
+
+  private applyStarter(scene: GameScene): void {
     START_CHOICES.find(item => item.id === this.request.upgrade)!.apply(scene.runState);
+  }
+
+  begin(scene: GameScene, enemies: Phaser.Physics.Arcade.Group, hosts: HostCellSystem): void {
+    this.applyStarter(scene);
     if (this.request.id === 'shield') {
       this.hosts = hosts;
       this.enemies = enemies;
@@ -91,11 +110,30 @@ export class ShortMissionRun {
     this.awaitGesture(scene);
   }
 
-  onHostLysis(interactionId: number): void {
-    if (!this.hosts || this.waiting || this.state.status !== 'playing') return;
-    const site = this.sites.find(entry => entry.id === interactionId);
+  onHostLysis(event: HostCellLysisEvent): void {
+    if (!this.hosts || this.waiting || this.state.status !== 'playing' || !(event.damage > 0)) return;
+    const site = this.sites.find(entry => entry.id === event.interactionId);
     if (site && !(this.state.activatedMask & site.bit)) this.pendingSite = site.bit;
-    this.nextHostCheck = 0;
+
+    // Sample at the actual rupture, not at entry, collision, or the next draw.
+    // A duplicate signal for the same cell cannot turn a miss into a hit.
+    if (!this.pendingBurst && this.burstCell?.id === event.interactionId && this.target) {
+      const distance = Math.hypot(this.target.x - event.x, this.target.y - event.y);
+      this.pendingBurst = this.inLysisWindow && distance <= event.radius ? 'hit' : 'miss';
+    }
+  }
+
+  private markBurstCell(scene: GameScene): void {
+    if (!this.hosts || !this.target) return;
+    const { x, y } = scene.player;
+    const angle = Math.atan2(y - this.target.y, x - this.target.x);
+    const point = { x: x + 330 * Math.cos(angle), y: y + 330 * Math.sin(angle) };
+    // Both the last preparation and a missed burst just vacated a pool
+    // slot. Reserve it after the host update loop, never inside that loop.
+    this.burstCell = {
+      ...point, id: this.hosts.reserveObjectiveCell(point),
+      radius: scene.runState.hostLysisRadius,
+    };
   }
 
   private spawnPursuer(scene: GameScene): void {
@@ -108,13 +146,16 @@ export class ShortMissionRun {
     });
     target.hp = target.maxHp = TARGET_HP;
     this.target = target;
-    this.hosts.ensureOpportunityNearPlayer();
+    this.markBurstCell(scene);
+    this.notify('Лизис усилен · 1 заряд');
   }
 
   release(): void {
     this.hosts?.releaseObjectiveCells();
     this.hosts = undefined;
     this.enemies = undefined;
+    this.burstCell = undefined;
+    this.pendingBurst = undefined;
     this.pendingSite = undefined;
   }
 
@@ -135,14 +176,17 @@ export class ShortMissionRun {
   }
 
   advance(scene: GameScene, activeDeltaMs: number): boolean {
-    if (this.waiting || this.state.status !== 'playing' || activeDeltaMs <= 0) return false;
+    if (this.waiting || this.state.status !== 'playing' || !Number.isFinite(activeDeltaMs) || activeDeltaMs <= 0) return false;
     const { player } = scene;
     const exitReached = !!this.exit &&
       Math.hypot(player.x - this.exit.x, player.y - this.exit.y) <= EXIT_RADIUS;
+    const previousRNA = this.state.rna;
+    const burst = this.pendingBurst;
+    this.pendingBurst = undefined;
     const state = this.controller.advance({
       activeDeltaMs, hp: scene.runState.stage.hp, rnaGained: this.rnaGained, exitReached,
       activatedSite: this.pendingSite,
-      markedShieldBroken: this.target?.broken, markedTargetDefeated: this.target?.defeated,
+      markedShieldBroken: burst === 'hit', markedTargetDefeated: this.target?.defeated,
     });
     this.rnaGained = 0;
     this.pendingSite = undefined;
@@ -152,18 +196,27 @@ export class ShortMissionRun {
       return true;
     }
     const def = this.controller.definition;
-    if (def.id === 'rna' && state.rna >= def.rnaTarget && !this.exit) {
-      const body = player.body as Phaser.Physics.Arcade.Body;
-      this.exit = exitPoint(player, body.velocity, scene.runSeed);
+    if (def.id === 'rna') {
+      const halfway = Math.ceil(def.rnaTarget / 2);
+      if (previousRNA < halfway && state.rna >= halfway) {
+        this.applyStarter(scene);
+        this.notify(this.request.upgrade === 'hp' ? 'Прочность и её предел +25' :
+          this.request.upgrade === 'speed' ? 'Скорость +8%' : 'Урон снарядов +25%');
+      }
+      if (state.rna >= def.rnaTarget && !this.exit) {
+        const body = player.body as Phaser.Physics.Arcade.Body;
+        this.exit = exitPoint(player, body.velocity, scene.runSeed);
+      }
     }
     if (def.id === 'shield' && state.activatedMask === 3) {
       if (!this.target) this.spawnPursuer(scene);
-      if (this.hosts && !this.target?.broken && state.elapsedMs >= this.nextHostCheck) {
-        this.nextHostCheck = state.elapsedMs + 500;
-        // The extra locator is purely visual and only runs in the shield phase.
-        const distance = (cell: { x: number; y: number }) => Math.hypot(cell.x-player.x, cell.y-player.y);
-        this.nearHost = this.hosts.snapshot().cells.filter(cell => cell.active)
-          .sort((a, b) => distance(a)-distance(b))[0];
+      else if (burst === 'hit' && state.shieldBroken) {
+        this.target.broken = true;
+        this.burstCell = undefined;
+        this.notify('Щит разрушен');
+      } else if (burst === 'miss') {
+        this.markBurstCell(scene);
+        this.notify('Мимо! Заряд сохранён');
       }
     }
     this.drawMarker(scene);
@@ -184,8 +237,12 @@ export class ShortMissionRun {
     } else {
       this.locate(scene, 0, this.target, this.target.broken ? 'ЦЕЛЬ' : 'ЩИТ', 25,
         this.target.broken ? 0xff905c : 0xffdf70);
-      if (this.nearHost && !this.target.broken) {
-        this.locate(scene, 1, this.nearHost, 'КЛЕТКА', 46, 0x86ffaa);
+      if (this.burstCell) {
+        const cell = this.burstCell;
+        const ready = this.inLysisWindow;
+        this.marker.lineStyle(ready ? 4 : 2, ready ? 0x86ffaa : 0xffdf70, 0.88)
+          .strokeCircle(cell.x, cell.y, cell.radius);
+        this.locate(scene, 1, cell, ready ? 'ВОЙДИТЕ' : 'ЛИЗИС', scene.runState.infectionRadius, 0x86ffaa);
       }
     }
   }
