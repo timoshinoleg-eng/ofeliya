@@ -219,10 +219,27 @@ function browserDriver() {
 
     const first = firstChoiceHit();
     if (!first) return { error: 'first hit missing' };
+    // A real Phaser Pointer persists across down/up and is reused for later presses.
+    // None of these interrupted gestures may consume the old or the queued offer.
+    for (const reason of ['cancel', 'out', 'reuse', 'foreign', 'blur', 'pagehide', 'visibility']) {
+      const p = { id: 77, downTime: 10, wasCanceled: false };
+      first.emit('pointerdown', p);
+      if (reason === 'cancel') p.wasCanceled = true;
+      if (reason === 'out') first.emit('pointerout', p);
+      if (reason === 'reuse') p.downTime++;
+      if (reason === 'blur' || reason === 'pagehide') window.dispatchEvent(new Event(reason));
+      if (reason === 'visibility') document.dispatchEvent(new Event('visibilitychange'));
+      first.emit('pointerup', reason === 'foreign' ? { ...p } : p);
+      if (firstChoiceHit() !== first || gs.queuedLevels !== 1 || gs.runState.stackOf('smoke-first') !== 0) {
+        return { error: 'interrupted press consumed a mutation', reason };
+      }
+    }
     // Both fingers press the old visible card. Finger 1 resolves the offer while finger 2 stays held.
-    first.emit('pointerdown', { id: 101 });
-    first.emit('pointerdown', { id: 202 });
-    first.emit('pointerup', { id: 101 });
+    const a = { id: 101, downTime: 20 };
+    const b = { id: 202, downTime: 21 };
+    first.emit('pointerdown', a);
+    first.emit('pointerdown', b);
+    first.emit('pointerup', a);
 
     const afterFirst = {
       stack: gs.runState.stackOf('smoke-first'),
@@ -240,7 +257,7 @@ function browserDriver() {
     while (performance.now() < heldUntil) {}
     const second = firstChoiceHit();
     if (!second) return { error: 'second hit missing', afterFirst };
-    second.emit('pointerup', { id: 202 });
+    second.emit('pointerup', b);
 
     return {
       afterFirst,
@@ -295,8 +312,9 @@ function browserDriver() {
       if (hit) break;
     }
     if (!hit) return { error: 'recovery hit missing' };
-    hit.emit('pointerdown', { id: 303 });
-    hit.emit('pointerup', { id: 303 });
+    const p = { id: 303, downTime: 30 };
+    hit.emit('pointerdown', p);
+    hit.emit('pointerup', p);
     return { awaitingChoice: gs.awaitingChoice, pendingCount: gs.pendingChoices.length };
   });
   if (recovered.error || recovered.awaitingChoice || recovered.pendingCount !== 0) {

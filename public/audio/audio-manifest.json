@@ -94,6 +94,32 @@
       "sha256": "979cc6191377bef6555cba266905d5ab33794cff8557624d09424199b75ee7fb",
       "bytes": 911612
     },
+    "music/flow.mp3": {
+      "durationSec": 24.0,
+      "sampleRate": 44100,
+      "channels": 2,
+      "lufs": -13.9,
+      "truePeakDbTp": -2.77,
+      "peak": 0.7261,
+      "clippedFraction": 0.0,
+      "rms": 0.1636,
+      "kind": "music",
+      "sha256": "4221bb827a9c9916ee8b3398f035af38d5edb3a64cdacca51dd6f55aeb9fda81",
+      "bytes": 384983
+    },
+    "music/membrane.mp3": {
+      "durationSec": 24.0,
+      "sampleRate": 44100,
+      "channels": 2,
+      "lufs": -14.1,
+      "truePeakDbTp": -4.37,
+      "peak": 0.6045,
+      "clippedFraction": 0.0,
+      "rms": 0.1579,
+      "kind": "music",
+      "sha256": "7a9cdf48933f610eb8216dfddc40d1558c9ec784b80628b0f9330af599f972a7",
+      "bytes": 384983
+    },
     "sfx/shoot.ogg": {
       "durationSec": 0.484,
       "sampleRate": 44100,
@@ -120,57 +146,70 @@
       "sha256": "349d705248f2e9e20e48e4b72bd11e89cdd70c69712b491075637f666a87338f",
       "bytes": 5784
     },
-    "sfx/pickup.ogg": {
-      "durationSec": 0.406,
+    "sfx/pickup.mp3": {
+      "durationSec": 0.132,
       "sampleRate": 44100,
       "channels": 1,
-      "lufs": -32.04,
-      "truePeakDbTp": -21.38,
-      "peak": 0.0852,
+      "lufs": null,
+      "truePeakDbTp": -5.72,
+      "peak": 0.5172,
       "clippedFraction": 0.0,
-      "rms": 0.027,
+      "rms": 0.0772,
       "kind": "sfx",
-      "sha256": "f24f2d867906ea650bd0aa35c247028ebbd611f2de87c28859558a16bc6cf49f",
-      "bytes": 8601
+      "sha256": "170a45693a3e30a39606cf36f9f9859a3a743ab8c48f56f2f4b2827e509e4a32",
+      "bytes": 2134
     },
     "sfx/pickup2.mp3": {
-      "durationSec": 0.6,
-      "sampleRate": 44100,
-      "channels": 2,
-      "lufs": -15.12,
-      "truePeakDbTp": -4.07,
-      "peak": 0.6062,
-      "clippedFraction": 0.0,
-      "rms": 0.092,
-      "kind": "sfx",
-      "sha256": "3124dd5c9a3ecb92e83de1c19127dc8a0ac7df747ee0ec206dbd71c2e008a6ae",
-      "bytes": 10493
-    },
-    "sfx/pickup3.mp3": {
-      "durationSec": 0.6,
-      "sampleRate": 44100,
-      "channels": 2,
-      "lufs": -16.97,
-      "truePeakDbTp": 0.47,
-      "peak": 1.0555,
-      "clippedFraction": 2e-05,
-      "rms": 0.0574,
-      "kind": "sfx",
-      "sha256": "f22e310c2f677aa6bb333304eff0325069aae9dace6a990bb3b0ff5ef598fa1b",
-      "bytes": 10493
-    },
-    "sfx/levelup.ogg": {
-      "durationSec": 0.432,
+      "durationSec": 0.125,
       "sampleRate": 44100,
       "channels": 1,
-      "lufs": -31.91,
-      "truePeakDbTp": -17.61,
-      "peak": 0.1316,
+      "lufs": null,
+      "truePeakDbTp": -5.95,
+      "peak": 0.5034,
       "clippedFraction": 0.0,
-      "rms": 0.0201,
+      "rms": 0.0769,
       "kind": "sfx",
-      "sha256": "8c869359a725af2ce39e3f02d979ebe8fb56105fd48be37b604fe072f03d6a82",
-      "bytes": 8302
+      "sha256": "a09ec257b5e5740362145bc98846aaa8c83df6cd461028b6e614b6d179b8d311",
+      "bytes": 1873
+    },
+    "sfx/pickup3.mp3": {
+      "durationSec": 0.14,
+      "sampleRate": 44100,
+      "channels": 1,
+      "lufs": null,
+      "truePeakDbTp": -5.85,
+      "peak": 0.5094,
+      "clippedFraction": 0.0,
+      "rms": 0.077,
+      "kind": "sfx",
+      "sha256": "ebe919d3a80411738fc75eca759916e8e6c3d47a658f900cd0805d4e5fd71530",
+      "bytes": 2134
+    },
+    "sfx/levelup.mp3": {
+      "durationSec": 0.5,
+      "sampleRate": 44100,
+      "channels": 1,
+      "lufs": -18.3,
+      "truePeakDbTp": -6.24,
+      "peak": 0.4871,
+      "clippedFraction": 0.0,
+      "rms": 0.1269,
+      "kind": "sfx",
+      "sha256": "cb85ff8558235e9be4b7d67c521425d5974e8bcfa3fa19637fd6146ed31f2c84",
+      "bytes": 5791
+    },
+    "sfx/exit.mp3": {
+      "durationSec": 0.945,
+      "sampleRate": 44100,
+      "channels": 1,
+      "lufs": -19.4,
+      "truePeakDbTp": -7.53,
+      "peak": 0.42,
+      "clippedFraction": 0.0,
+      "rms": 0.1119,
+      "kind": "sfx",
+      "sha256": "a29ad1faa2b27aff23968735651ee210e4f11421cae7decdb1d2041fcff3ee67",
+      "bytes": 10232
     },
     "sfx/hurt.ogg": {
       "durationSec": 0.418,
@@ -250,31 +289,31 @@
       "sha256": "b7fa2690006c343c9dcafc5676992c4e6efe1a09e5156a664b3aba949e8a28bd",
       "bytes": 40586
     },
-    "sfx/gameover.ogg": {
-      "durationSec": 0.746,
+    "sfx/gameover.mp3": {
+      "durationSec": 1.61,
       "sampleRate": 44100,
       "channels": 1,
-      "lufs": -23.09,
-      "truePeakDbTp": -12.29,
-      "peak": 0.2429,
+      "lufs": -18.9,
+      "truePeakDbTp": -6.31,
+      "peak": 0.4833,
       "clippedFraction": 0.0,
-      "rms": 0.0852,
+      "rms": 0.1192,
       "kind": "sfx",
-      "sha256": "a804bc4ac78761a9985b01d27d42e4ca96d88fd412ba03229ad11ad4c843ea92",
-      "bytes": 10312
+      "sha256": "aa3035e6913ce87f05aa0536fae4b80492ea2d74db70b98f012c61230ac42768",
+      "bytes": 16762
     },
-    "sfx/victory.ogg": {
-      "durationSec": 1.111,
+    "sfx/victory.mp3": {
+      "durationSec": 1.84,
       "sampleRate": 44100,
       "channels": 1,
-      "lufs": -29.28,
-      "truePeakDbTp": -15.85,
-      "peak": 0.1611,
+      "lufs": -18.2,
+      "truePeakDbTp": -6.51,
+      "peak": 0.472,
       "clippedFraction": 0.0,
-      "rms": 0.0266,
+      "rms": 0.1178,
       "kind": "sfx",
-      "sha256": "f8f8c3385cded68dcf79697803870c7761634b29bbc6a6f296e047eecf791f4d",
-      "bytes": 14951
+      "sha256": "9cd4dd0ab06300347fe8257d022392eb0791dedacbe9d8a993c9c71c1f757699",
+      "bytes": 19113
     },
     "sfx/infect.mp3": {
       "durationSec": 1.48,

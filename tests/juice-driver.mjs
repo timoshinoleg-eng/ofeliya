@@ -147,14 +147,26 @@ try {
   quiet.screenShake(100, 0.5);
   eq(quietScene.cameras.main.shakes.length, 0, 'zero governor: no shake');
 
-  // --- hitStop: dip + hold + recovery, both clocks ---
+  // Phaser 3.90 Arcade fixed-step timeScale is an interval, not a multiplier.
+  // Catch even one transient write during a dip, repeated hit, recovery or reset.
+  const arcade = scene.physics.world;
+  let intervalScale = arcade.timeScale;
+  Object.defineProperty(arcade, 'timeScale', {
+    get: () => intervalScale,
+    set(v) {
+      intervalScale = v;
+      eq(v, 1, 'hit-stop must not speed up or slow down Arcade steps');
+    },
+  });
+  // --- hitStop: Clock dip + hold + recovery, neutral physics ---
   const t0 = performance.now();
   juice.hitStop(200); // dip 110ms, hold 90ms, recovery 150ms
   pump(juice, t0, t0 + 60);
   assert(scene.time.timeScale < 1 && scene.time.timeScale > 0.06, `mid-dip timescale dipped, got ${scene.time.timeScale}`);
-  assert(scene.physics.world.timeScale === scene.time.timeScale, 'world timescale tracks scene timescale');
+  eq(scene.physics.world.timeScale, 1, 'Arcade remains neutral during the Clock dip');
   pump(juice, t0 + 60, t0 + 150);
   approx(scene.time.timeScale, 0.06, 0.02, 'hold phase at floor');
+  eq(scene.physics.world.timeScale, 1, 'Arcade remains neutral at Clock floor');
   pump(juice, t0 + 150, t0 + 400);
   eq(scene.time.timeScale, 1, 'recovered to 1');
   eq(scene.physics.world.timeScale, 1, 'world recovered to 1');

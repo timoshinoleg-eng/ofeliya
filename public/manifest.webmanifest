@@ -1,7 +1,7 @@
 {
-  "name": "OFELIYA — ядро выживания",
+  "name": "OFELIYA: STRAIN ZERO",
   "short_name": "OFELIYA",
-  "description": "Рогалик-выживание в стиле Vampire Survivors: удержи ядро до босса. Ежедневное испытание, рывки, эволюции.",
+  "description": "Управляй вирусом, собирай РНК и выбирай мутации. Прорвись через кровоток к сердцу и победи двух боссов.",
   "id": "ofeliya-mini-app",
   "start_url": ".",
   "scope": ".",
@@ -33,9 +33,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Ежедневное",
-      "short_name": "Daily",
-      "description": "Запустить ежедневное испытание",
+      "name": "Забег дня",
+      "short_name": "Забег дня",
+      "description": "Начать забег дня",
       "url": "?daily=1"
     }
   ]

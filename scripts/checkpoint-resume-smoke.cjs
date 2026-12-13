@@ -286,7 +286,7 @@ async function startFresh(ctx, page, seed) {
     assert(await page.evaluate((key) => localStorage.getItem(key), KEY) === null, 'death did not clear checkpoint');
     const resultTexts = await sceneTexts(page, 'UI');
     assert(
-      resultTexts.some((text) => text.includes('Тренировка') && text.includes('продолженный забег')),
+      resultTexts.some((text) => text.includes('Тренировка') && text.includes('из сохранения')),
       'resumed result not visibly unranked',
       resultTexts
     );

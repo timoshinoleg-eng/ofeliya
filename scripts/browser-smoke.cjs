@@ -57,7 +57,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       .map(({ text, bounds }) => ({ text, left: bounds.left, right: bounds.right, width: bounds.width }));
     const target = textObjects.find(
       (obj) =>
-        obj.text.startsWith('Подави ИММУННОГО ПРАЙМА') ||
+        obj.text.startsWith('Победи ИММУННОГО ПРАЙМА') ||
         obj.text.startsWith('Заверши кампанию') ||
         obj.text.startsWith('Продержись дольше')
     );
@@ -167,7 +167,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const report = container?.getByName('ofeliya-result-report');
     const reportHit = container?.getByName('ofeliya-result-report-hit');
     const reportRows = report?.list?.filter((obj) => typeof obj.text === 'string') ?? [];
-    const verdict = reportRows.find((obj) => obj.text.includes('ВЫЗОВ ПРЕВЗОЙДЁН'));
+    const verdict = reportRows.find((obj) => obj.text.includes('ВЫЗОВ ВЫПОЛНЕН'));
     const buttons = modalTexts.filter((obj) => ['НОВЫЙ ЗАБЕГ', 'БРОСИТЬ ВЫЗОВ ДРУГУ', 'В МЕНЮ'].includes(obj.text));
     const buttonSet = new Set(buttons);
     const buttonCaptions = new Set(modalTexts.filter((obj) => String(obj.name ?? '').endsWith('-caption')));

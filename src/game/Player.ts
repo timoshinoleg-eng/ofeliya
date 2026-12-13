@@ -132,16 +132,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // Активный скин несёт свою палитру в SVG — тинт коллекции гасится до
     // белого, иначе палитра удваивалась бы (тинт × SVG тех же цветов).
     // Пока текстура скина печётся — bio-цикл с тинтом коллекции, как раньше.
-    if (this.scene.time.now >= this.hurtUntil && !this.tintFill) this.setTint(skinActive ? 0xffffff : this.cosmeticTint);
+    this.setTint(skinActive ? 0xffffff : this.cosmeticTint);
     const baseRotation = time * 0.00014;
     const breathe = 0.9 + Math.sin(time * 0.0042) * 0.028;
     this.setRotation(baseRotation);
     this.setScale(artScale(this.texture.key, breathe));
 
+    // Show the hit on the existing rim, never by blinking/whiting out the body.
+    const protectedAfterHit = this.scene.time.now < this.hurtUntil;
+    const freshHit = protectedAfterHit && this.scene.time.now - this.biologicalHitAt < 150;
     this.focusAnchor
       .setPosition(this.x, this.y)
       .setScale(0.96 + Math.sin(time * 0.0036) * 0.025)
-      .setAlpha(0.28 + Math.sin(time * 0.0036) * 0.045);
+      .setStrokeStyle(freshHit ? 3 : 1.5, protectedAfterHit ? 0xffffff : COLORS.white, protectedAfterHit ? 1 : 0.32)
+      .setAlpha(freshHit ? 1 : protectedAfterHit ? 0.68 : 0.28 + Math.sin(time * 0.0036) * 0.045);
 
     this.spikeCrown
       .setPosition(this.x, this.y)
@@ -186,7 +190,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.biologicalHitAt = now;
     this.biologicalHitDirection = biologicalHitDirection(directionX, directionY, this.rotation);
     this.hurtUntil = now + PLAYER.iframeMs;
-    this.setTintFill(0xffffff);
   }
 
   destroy(fromScene?: boolean): void {

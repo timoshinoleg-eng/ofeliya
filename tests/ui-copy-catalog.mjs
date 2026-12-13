@@ -22,6 +22,8 @@ try {
     [
       resolve('node_modules/typescript/bin/tsc'),
       'src/game/UiCopy.ts',
+      'src/game/EvolutionSystem.ts',
+      'src/game/RunState.ts',
       'src/game/ControlMode.ts',
       'src/game/UpgradeSystem.ts',
       '--target', 'ES2020',
@@ -97,7 +99,7 @@ try {
       dmg: 'ШИПЫ',
       rate: 'РЕПЛИКАЦИЯ',
       multi: 'КОПИИ',
-      pierce: 'ПРОБИТИЕ',
+      pierce: 'ПРОБИВАНИЕ',
       speed: 'СКОРОСТЬ',
       hp: 'КАПСИД',
       magnet: 'МАГНИТ',
@@ -122,12 +124,26 @@ try {
   const capped = { factory: 1, orbit: 9, nova: 8, magnet: 7, speed: 6, pierce: 5, hp: 4 };
   assert.equal(
     copy.formatBuildSummary(capped),
-    'СПУТНИКИ 9 · ИМПУЛЬС 8 · МАГНИТ 7 · СКОРОСТЬ 6 · ПРОБИТИЕ 5',
+    'СПУТНИКИ 9 · ИМПУЛЬС 8 · МАГНИТ 7 · СКОРОСТЬ 6 · ПРОБИВАНИЕ 5',
     'build summary is sorted by stack desc and capped at 5'
   );
   assert.equal(copy.formatBuildSummary({}), '', 'empty stacks yield an empty summary');
   assert.equal(copy.formatBuildSummary({ hp: 3, dmg: 3, orbit: 3 }),
     'КАПСИД 3 · ШИПЫ 3 · СПУТНИКИ 3', 'equal stack counts retain insertion order');
+
+  // Recorded choices: two stage snapshots must not create a fictitious combined level.
+  const stacks = { regen: 3, factory: 1, orbit: 2 };
+  const picks = (res) => copy.formatStagePicks(res).replaceAll('\u00a0', ' ');
+  const first = { stageId: 'bloodstream', stacks, stageBuilds: { bloodstream: { stacks } } };
+  const expected = 'Кровоток: Регенерация III · Спутники II · Фабрика I';
+  assert.equal(picks(first), expected);
+  assert.equal(picks({ ...first, stageId: 'heart', stacks: { regen: 1, heal: 2 } }),
+    expected + '\nСердце: Регенерация I · Лечение ×2');
+  assert.equal(picks({ ...first, stageId: 'heart', stageBuilds: {
+    ...first.stageBuilds, heart: { stacks: { orbit: 1 } },
+  } }), expected + '\nСердце: Спутники I');
+  assert.equal(picks({ stageId: 'bloodstream', stacks: { hp: 0, regen: 4, dmg: NaN, old: 2 } }), '');
+  assert.equal(picks({ stageId: 'bloodstream', stacks: {} }), '');
 
   // 5. Control modes: full vs compact variants, exhaustive over supported modes.
   assert.deepEqual(Object.keys(control.CONTROL_MODE_COPY).sort(), [...MODES].sort());
@@ -146,9 +162,9 @@ try {
   assert.deepEqual(
     Object.fromEntries(MODES.map((m) => [m, control.controlModeDescription(m)])),
     {
-      'one-hand': 'текущее управление · касание в любом месте · автоатака',
-      'two-hand': 'слева движение · справа приоритет атаки · автоатака',
-      'dual-move': 'оба стика двигают · автоатака',
+      'one-hand': 'Веди пальцем по экрану · автоатака',
+      'two-hand': 'Слева движение, справа прицел · автоатака',
+      'dual-move': 'Двигайся любым стиком · автоатака',
     },
     'full control-mode descriptions'
   );
@@ -165,8 +181,8 @@ try {
     Object.fromEntries(MODES.map((m) => [m, control.controlModeCompactDescription(m)])),
     {
       'one-hand': 'АВТОАТАКА · одно касание',
-      'two-hand': 'ПРИЦЕЛ · справа атака',
-      'dual-move': 'оба стика · автоатака',
+      'two-hand': 'Справа прицел',
+      'dual-move': 'Любой стик · автоатака',
     },
     'compact control-mode descriptions'
   );
@@ -219,7 +235,7 @@ try {
   ]) {
     assert(menu.includes(adopted), `MenuScene must use ${adopted}`);
   }
-  for (const drifted of ["'ДВА СТИКА'", "'ПРИЦЕЛ · справа атака'", "'АВТОАТАКА · одно касание'"]) {
+  for (const drifted of ["'ДВА СТИКА'", "'Справа прицел'", "'АВТОАТАКА · одно касание'"]) {
     assert(!menu.includes(drifted), `MenuScene still inlines the drift candidate: ${drifted}`);
   }
 
@@ -246,17 +262,40 @@ try {
   assert.equal(copy.RESULT_COPY.victory, 'НОСИТЕЛЬ ЗАРАЖЁН', 'victory headline');
   assert.equal(copy.RESULT_COPY.critical, 'Критические мутации', 'the critical line is written in full');
   assert.equal(copy.RESULT_COPY.legendary, 'ЛЕГЕНДАРНАЯ МУТАЦИЯ', 'the legendary line');
-  assert.equal(copy.RESULT_COPY.resumed, 'Тренировка (продолженный забег)', 'the practice chip');
+  assert.equal(copy.RESULT_COPY.resumed, 'Тренировка · из сохранения', 'the practice chip');
   assert.equal(copy.RESULT_COPY.dailyRank(5), '★ МЕСТО #5 В РЕЙТИНГЕ ДНЯ', 'the daily place');
-  assert.deepEqual(
-    [...copy.CODEX_COPY.synergyRecipes],
-    evolutionRecipes,
-    'Codex synergy recipes must be the actual EvolutionSystem recipes'
-  );
+  const { EVOLUTIONS } = require(join(temp, 'game', 'EvolutionSystem.js'));
+  const { RunState } = require(join(temp, 'game', 'RunState.js'));
+  const { eligibleLegendaries } = require(join(temp, 'game', 'LegendarySystem.js'));
+  // Exercise displayed ingredients, levels and both branches against game predicates,
+  // not just other translated recipe strings. Always use an isolated game state.
+  assert.deepEqual(Object.keys(copy.CODEX_COPY.synergyRecipes), EVOLUTIONS.map(d => d.id));
+  for (const d of EVOLUTIONS) {
+    const [primary,...others] = copy.CODEX_COPY.synergyRecipes[d.id];
+    assert.deepEqual([primary,...others].sort(), UPGRADES.filter(u=>u.evolutionHint===d.id).map(u=>u.id).sort());
+    for (const second of others) {
+      const r = new RunState({id:'bloodstream',order:1});
+      r.bump(primary); r.bump(primary); r.bump(second); r.bump(second);
+      assert.equal(d.eligible(r),false,'II + II is not enough');
+      r.bump(primary);
+      assert.equal(d.eligible(r),true,d.id+': III + II is eligible via '+second);
+      if (d.id==='prism') assert.equal(r.bulletPierce,0,'eligibility is not the effect');
+      r.addEvolution(d.id);
+      if (d.id==='prism') assert.equal(r.bulletPierce,1);
+      const reward = {prism:'split-geometry',singularity:'lysis-chain'}[d.id];
+      if (reward) assert(eligibleLegendaries(r).some(l=>l.id===reward));
+      r.resetStageProgression({id:'heart',order:2});
+      assert(!d.eligible(r)); assert(!r.hasEvolution(d.id)); assert(r.run.evolutionsSeen.has(d.id));
+      if (reward) assert(!eligibleLegendaries(r).some(l=>l.id===reward));
+      r.bump(primary);r.bump(primary);r.bump(primary);
+      for (const s of others) r.bump(s);
+      assert(!d.eligible(r),'one level in each alternative cannot be added together');
+    }
+  }
   assert.deepEqual(
     { ...copy.RESULT_MODE_CHIP },
     {
-      practice: 'Тренировка (продолженный забег)',
+      practice: 'Тренировка · из сохранения',
       ranked: 'СТАНДАРТ · В зачёт рейтинга',
       daily: 'ЗАБЕГ ДНЯ · СТАНДАРТ',
       duel: 'ДУЭЛЬ · СТАНДАРТ',
@@ -272,12 +311,12 @@ try {
   assert.equal(copy.META_COPY.dailyEmpty, 'Сегодня ты ещё не играл', 'the empty daily state');
   assert.equal(
     copy.META_COPY.networkError,
-    'Нет соединения с сервером. Твой прогресс сохраняется.',
+    'Нет соединения с сервером. Попробуй ещё раз.',
     'the network error of the rating'
   );
   assert.equal(
     copy.META_COPY.serverError,
-    'Сервер не ответил. Твой прогресс сохраняется.',
+    'Сервер не ответил. Попробуй ещё раз.',
     'the server error of the rating'
   );
   assert.equal(
@@ -291,8 +330,15 @@ try {
     'Сыграй забег дня, чтобы начать серию · Рекорд: 5 дн.',
     'the empty streak line'
   );
-  assert.equal(copy.META_COPY.remaining(1), 'остался 1', 'one task is left');
-  assert.equal(copy.META_COPY.remaining(4), 'осталось 4', 'four tasks are left');
+  // Invariant counter labels also cover mixed units (days, kills, runs).
+  for (const n of [0, 1, 2, 5, 11, 21]) {
+    assert.equal(copy.META_COPY.remaining(n), 'осталось: ' + n);
+    assert.equal(copy.META_COPY.codexEntries(n), '★ Новых записей в Кодексе: ' + n);
+    const msg = copy.buildShareText({win: false, time: '00:28', kills: n, infected: n});
+    assert.ok(msg.includes('Уничтожено клеток: ' + n + '. Заражено: ' + n + '.'));
+  }
+  assert.equal(copy.META_COPY.remaining(1), 'осталось: 1', 'one task is left');
+  assert.equal(copy.META_COPY.remaining(4), 'осталось: 4', 'four tasks are left');
   assert.equal(copy.META_COPY.seasonTitle(3, 2), 'СЕЗОН 3 · осталось 2 дн.', 'the season header');
   assert.equal(
     copy.META_COPY.seasonRow(1, 'Игрок (TG)', '10:48', '1\u00a0414'),
@@ -316,7 +362,7 @@ try {
   );
   assert.equal(
     copy.META_COPY.milestoneKillsGroup(2771),
-    'Уничтожение иммунных клеток (в прогрессе вех: 2\u00a0771)',
+    'Вехи · уничтожено клеток: 2\u00a0771',
     'the group header of the kill milestones names the collection progress window'
   );
   assert.ok(
@@ -324,8 +370,8 @@ try {
     'the milestone kills counter must not be presented as a lifetime total'
   );
   assert.equal(
-    copy.META_COPY.codexSubtitle(4, 9, 12),
-    'Открыто записей: 4/9 · Забегов: 12',
+    copy.META_COPY.codexSubtitle(4, 9),
+    '4/9 записей',
     'the codex header'
   );
   // The lifetime totals left the codex: the catalog must not offer them again.
@@ -336,26 +382,31 @@ try {
   );
   assert.equal(
     copy.META_COPY.codexEntries(3),
-    '★ Открыто в Кодексе: +3 записи',
+    '★ Новых записей в Кодексе: 3',
     'the codex entries plate'
   );
   assert.equal(
     copy.META_COPY.codexEntries(1),
-    '★ Открыто в Кодексе: +1 запись',
+    '★ Новых записей в Кодексе: 1',
     'the codex entries plate, one record'
   );
   assert.equal(
-    copy.META_COPY.newRecords(['выживание', 'иммунитет']),
-    'НОВЫЕ РЕКОРДЫ: выживание · иммунитет',
+    copy.META_COPY.newRecords(['время', 'враги', 'уровень']),
+    'НОВЫЕ РЕКОРДЫ: время · враги · уровень',
     'the new records line'
   );
   assert.deepEqual(
     [...copy.CODEX_COPY.synergyTitles],
-    ['ЗАКРЫТАЯ СИНЕРГИЯ I', 'ЗАКРЫТАЯ СИНЕРГИЯ II', 'ЗАКРЫТАЯ СИНЕРГИЯ III'],
+    ['Синергия I', 'Синергия II', 'Синергия III'],
     'the locked synergy titles'
   );
   assert.deepEqual(
-    [...copy.CODEX_COPY.synergyRecipes],
+    copy.CODEX_COPY.synergyRecipes,
+    {prism:['dmg','pierce'],halo:['orbit','speed','rate'],singularity:['nova','magnet']},
+    'the ingredient IDs of locked and open synergies'
+  );
+  assert.deepEqual(
+    evolutionRecipes,
     [
       'БЕЛКОВЫЕ ШИПЫ III + ПРОНИКНОВЕНИЕ II',
       'КАПСИДНЫЕ СПУТНИКИ III + ПОДВИЖНОСТЬ/РЕПЛИКАЦИЯ II',
@@ -365,23 +416,23 @@ try {
   );
   assert.equal(
     copy.CODEX_COPY.synergySub,
-    'Открываются при совмещении двух совместимых ветвей в одном забеге',
+    'Собери на одном этапе',
     'the explanation of the synergy section'
   );
   assert.equal(copy.CODEX_COPY.branchComplete, 'Выполнено', 'the state of a complete branch');
   assert.equal(
     copy.masteryModeLine('Стандарт', 0, '15:20'),
-    'Стандарт — ещё не пройдена · лучшее время: 15:20',
+    'Стандарт · без побед · лучшее время: 15:20',
     'a mode that was played but not cleared'
   );
   assert.equal(
     copy.masteryModeLine('Стандарт', 0, null),
-    'Стандарт — ещё не пройдена',
+    'Стандарт · пока без побед',
     'a mode that was never played never shows a dash as "no value"'
   );
   assert.equal(
     copy.masteryModeLine('Стандарт', 2, '09:15'),
-    '◆ Стандарт — пройдено: 2 · рекорд: 09:15',
+    '◆ Стандарт · побед: 2 · рекорд: 09:15',
     'a cleared mode'
   );
 
@@ -391,7 +442,7 @@ try {
     standardShare,
     'OFELIYA · Вызов в кровотоке\n' +
       '🦠 Мой вирус продержался 00:26 в OFELIYA — и это только начало.\n' +
-      'Уничтожено 18 иммунных клеток, заражено 2.\n' +
+      'Уничтожено клеток: 18. Заражено: 2.\n' +
       'Сможешь дольше? Играй: @ofeliya_game_bot',
     'the standard challenge share'
   );
@@ -401,7 +452,7 @@ try {
   assert.equal(
     firstRunShare,
     'OFELIYA · Вызов в кровотоке\n' +
-      '🦠 Я запустил свой первый штамм в OFELIYA. Синтетический вирус против иммунной системы — выживи дольше меня.\n' +
+      '🦠 Победа в OFELIYA с первой попытки! А ты сможешь?\n' +
       '@ofeliya_game_bot',
     'the first run share'
   );
@@ -411,7 +462,7 @@ try {
   assert.equal(
     legendaryShare,
     'OFELIYA · Вызов в кровотоке\n' +
-      '🦠 15:20 выживания в OFELIYA. Уничтожено 2\u00a0617 иммунных клеток, заражено 61.\n' +
+      '🦠 Победа в OFELIYA за 15:20! Уничтожено клеток: 2\u00a0617. Заражено: 61.\n' +
       'Легендарная мутация «НУЛЕВАЯ ТОЧКА» открыта.\n' +
       'Повторишь? @ofeliya_game_bot',
     'the legendary share'

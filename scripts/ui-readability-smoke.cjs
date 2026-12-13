@@ -1,3 +1,4 @@
+const press = require('../tests/atlas-press.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -6,7 +7,7 @@ function browserDriver() {
     return { chromium: require('playwright').chromium, executablePath: undefined };
   }
   const { chromium } = require('playwright-core');
-  const executablePath = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(fs.existsSync);
+  const executablePath = [process.env.OFELIYA_CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
   if (!executablePath) throw new Error('Chrome not found');
   return { chromium, executablePath };
 }
@@ -190,12 +191,7 @@ function assertMenu(contract, compact) {
 }
 
 async function openCodex(page) {
-  await page.evaluate(() => {
-    const menu = window.__game.scene.getScene('Menu');
-    const codex = menu.children.getByName('ofeliya-menu-nav-codex');
-    if (!codex) throw new Error('Codex entry missing');
-    codex.emit('pointerup');
-  });
+  await press(page, 'ofeliya-menu-nav-codex');
   await page.waitForFunction(() => Boolean(window.__game.scene.getScene('Menu').codexOverlay));
   await sleep(60);
 }
@@ -251,7 +247,7 @@ function assertCodex(contract, compact, pageName) {
   if (contract.activeLines < 1) {
     throw new Error(`readability Codex ${pageName} active-tab underline missing`);
   }
-  const min = compact ? 11 : 13;
+  const min = 13;
   const undersized = contract.important.filter((row) => row.size < min);
   if (undersized.length) {
     throw new Error(`readability Codex ${pageName} undersized: ${JSON.stringify(undersized)}`);
@@ -265,13 +261,7 @@ function assertCodex(contract, compact, pageName) {
   if (forbidden.length) {
     throw new Error(`readability Codex ${pageName} old low-contrast colors remain: ${JSON.stringify(forbidden)}`);
   }
-  const body = contract.rows.filter((row) =>
-    row.text.includes('Продолжай развивать') ||
-    row.text.includes('пройдено') ||
-    row.text.startsWith('◆ ') ||
-    row.text.startsWith('◇ ')
-  );
-  const wrongFamily = body.filter((row) => !/system-ui/i.test(row.family));
+  const wrongFamily = contract.important.filter((row) => !/system-ui/i.test(row.family));
   if (wrongFamily.length) {
     throw new Error(`readability Codex ${pageName} body font regression: ${JSON.stringify(wrongFamily)}`);
   }
@@ -281,33 +271,16 @@ function assertCodex(contract, compact, pageName) {
       throw new Error(`readability Codex ${pageName} still has sub-13px important text: ${JSON.stringify(tinyImportant)}`);
     }
     const section = contract.rows.find((row) =>
-      row.text === 'КРИТИЧЕСКИЕ МУТАЦИИ' || row.text === 'ПРОХОЖДЕНИЕ РЕЖИМОВ'
+      row.text === 'Синергия I' || row.text === 'Кампания'
     );
-    if (section && section.size < 15) {
+    if (!section || section.size < 15) {
       throw new Error(`readability Codex ${pageName} section heading too small: ${JSON.stringify(section)}`);
     }
   }
 }
 
-async function clickCodexTab(page, label) {
-  await page.evaluate((target) => {
-    const root = window.__game.scene.getScene('Menu').codexOverlay;
-    const tab = root?.list?.find((obj) => obj?.type === 'Text' && obj.text === target);
-    if (!tab) throw new Error('Codex tab missing: ' + target);
-    tab.emit('pointerup');
-  }, label);
-  await sleep(50);
-}
-
 async function closeCodex(page) {
-  await page.evaluate(() => {
-    const menu = window.__game.scene.getScene('Menu');
-    const root = menu.codexOverlay;
-    // The shared frame owns a 44x44 close control; the cross is only its glyph.
-    const close = root?.list?.find((obj) => obj?.name === 'ofeliya-modal-close-hit');
-    if (!close) throw new Error('Codex close missing');
-    close.emit('pointerup');
-  });
+  await press(page, 'ofeliya-modal-close-hit');
   await page.waitForFunction(() => !window.__game.scene.getScene('Menu').codexOverlay);
 }
 
@@ -433,7 +406,7 @@ function assertMutation(contract, compact) {
       await page.locator('#game').screenshot({ path: path.join(CAPTURE_DIR, '11-readability-codex-mutations.png') });
     }
 
-    await clickCodexTab(page, 'МАСТЕРСТВО');
+    await press(page, 'ofeliya-codex-mastery');
     codex = await inspectCodex(page, size);
     assertCodex(codex, compact, 'mastery');
     if (size.capture) {

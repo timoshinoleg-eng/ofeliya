@@ -30,27 +30,27 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'skin.virulent-magenta',
     kind: 'skin',
     title: 'Штамм «Вирулентный»',
-    description: 'Пурпурный боевой окрас STRAIN-0. Чистая косметика.',
+    description: 'Пурпурная окраска штамма. На силу не влияет.',
     price: { amount: 149, currency: 'RUB' },
     stars: 100,  // Telegram Stars (XTR)
     art: { seed: 'virulent-01', palette: 'magenta' },
-    tag: 'HIT',
+    tag: 'ХИТ',
   },
   {
     id: 'skin.abyssal-teal',
     kind: 'skin',
     title: 'Штамм «Бездонный»',
-    description: 'Глубоководный тил. Виден даже в темной плазме.',
+    description: 'Глубокий бирюзовый цвет, заметный и в тёмной плазме.',
     price: { amount: 149, currency: 'RUB' },
     stars: 100,  // Telegram Stars (XTR)
     art: { seed: 'abyssal-02', palette: 'teal' },
-    tag: 'NEW',
+    tag: 'НОВОЕ',
   },
   {
     id: 'skin.gilded-prime',
     kind: 'skin',
     title: 'Штамм «Позолоченный»',
-    description: 'Праймовый золотой штамм для ветеранов кровотока.',
+    description: 'Золотая окраска штамма.',
     price: { amount: 299, currency: 'RUB' },
     stars: 250,  // Telegram Stars (XTR)
     art: { seed: 'gilded-03', palette: 'gold' },
@@ -59,7 +59,7 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'booster.rna-x2-7d',
     kind: 'booster',
     title: 'РНК ×2 — 7 дней',
-    description: 'Двойной дроп РНК со всех гемов в течение недели.',
+    description: 'Вдвое больше РНК за каждый фрагмент в течение 7 дней.',
     price: { amount: 99, currency: 'RUB' },
     stars: 75,  // Telegram Stars (XTR)
     art: { seed: 'booster-rna-x2', palette: 'green' },
@@ -68,7 +68,7 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'currency.rna-pack-s',
     kind: 'currency',
     title: 'Набор РНК ×500',
-    description: 'Малая капсула чистой РНК для лаборатории мутаций.',
+    description: '500 РНК для лаборатории мутаций.',
     price: { amount: 49, currency: 'RUB' },
     stars: 35,  // Telegram Stars (XTR)
     art: { seed: 'rna-pack-s', palette: 'cyan' },
@@ -77,7 +77,7 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'currency.rna-pack-m',
     kind: 'currency',
     title: 'Набор РНК ×1500',
-    description: 'Средняя капсула. Выгоднее малого набора на 5%.',
+    description: 'При оплате звёздами на 5% дешевле трёх наборов по 500 РНК.',
     price: { amount: 129, currency: 'RUB' },
     stars: 100,  // Telegram Stars (XTR): 100★ vs 3×35★=105★ → выгода 5%
     art: { seed: 'rna-pack-m', palette: 'cyan' },
@@ -91,11 +91,11 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'season-pass.basic-30d',
     kind: 'season_pass',
     title: 'Сезонный пропуск — 30 дней',
-    description: 'Доступ к платному треку сезонных миссий: косметика, РНК и бустеры.',
+    description: 'Награды за сезонные миссии. Автопродление каждые 30 дней.',
     price: { amount: 299, currency: 'RUB' },
     stars: 250,  // Telegram Stars (XTR)
     art: { seed: 'season-pass-basic', palette: 'green' },
-    tag: 'NEW',
+    tag: 'НОВОЕ',
   },
   {
     // Монетизация v3: стартовый набор. Эксклюзивный скин «Прайм» —
@@ -105,11 +105,11 @@ export const SHOP_CATALOG: readonly Product[] = [
     id: 'bundle.starter-pack',
     kind: 'bundle',
     title: 'Стартовый набор',
-    description: 'Эксклюзивный штамм «Прайм», 500 РНК и бустер ×2 на 3 дня.',
+    description: 'Штамм «Прайм», 500 РНК и удвоение РНК на 3 дня.',
     price: { amount: 199, currency: 'RUB' },
     stars: 150,  // Telegram Stars (XTR)
     art: { seed: 'starter-pack', palette: 'prime' },
-    tag: 'NEW',
+    tag: 'НОВОЕ',
     bundle: [
       { kind: 'skin', skinId: 'skin.starter-prime' },
       { kind: 'rna', rna: 500 },

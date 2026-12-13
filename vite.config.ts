@@ -2,7 +2,12 @@ import { defineConfig } from 'vite';
 
 // base './' — относительные пути, чтобы билд работал на любом HTTPS-хостинге
 // (VK Cloud / Yandex Cloud / GitHub Pages), как требует платформа мини-приложений MAX.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Use the full pre-minified UMD from the same pinned Phaser package in builds.
+  // Restrict the alias to the bare runtime import; dev and subpaths stay unchanged.
+  resolve: {
+    alias: command === 'build' ? [{ find: /^phaser$/, replacement: 'phaser/dist/phaser.min.js' }] : [],
+  },
   base: './',
   build: {
     target: 'es2020',
@@ -25,4 +30,4 @@ export default defineConfig({
   preview: {
     allowedHosts: ['ofeliya-strain-zero-main-qa.onrender.com'],
   },
-});
+}));

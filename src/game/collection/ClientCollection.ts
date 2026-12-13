@@ -89,30 +89,30 @@ export const DEFAULT_SKIN_ID = 'strain-zero';
  * because this campaign has only three critical evolutions.
  */
 export const COLLECTION_CATALOG: readonly AchievementDefinition[] = [
-  { id: 'killer_500', title: 'ЧИСТИЛЬЩИК', description: '500 противников всего', metric: 'kills', threshold: 500 },
-  { id: 'killer_1k', title: 'ТЫСЯЧНИК', description: '1 000 противников всего', metric: 'kills', threshold: 1_000 },
-  { id: 'killer_10k', title: 'ДЕСЯТИТЫСЯЧНИК', description: '10 000 противников всего', metric: 'kills', threshold: 10_000 },
-  { id: 'killer_100k', title: 'ПАНДЕМИЯ', description: '100 000 противников всего', metric: 'kills', threshold: 100_000 },
+  { id: 'killer_500', title: 'ЧИСТИЛЬЩИК', description: 'Уничтожить 500 врагов', metric: 'kills', threshold: 500 },
+  { id: 'killer_1k', title: 'ТЫСЯЧНИК', description: 'Уничтожить 1 000 врагов', metric: 'kills', threshold: 1_000 },
+  { id: 'killer_10k', title: 'ДЕСЯТИТЫСЯЧНИК', description: 'Уничтожить 10 000 врагов', metric: 'kills', threshold: 10_000 },
+  { id: 'killer_100k', title: 'ПАНДЕМИЯ', description: 'Уничтожить 100 000 врагов', metric: 'kills', threshold: 100_000 },
   { id: 'runs_3', title: 'РЕЦИДИВ', description: 'Завершить 3 забега', metric: 'runs', threshold: 3 },
   { id: 'runs_10', title: 'ЗАВСЕГДАТАЙ', description: 'Завершить 10 забегов', metric: 'runs', threshold: 10 },
   { id: 'runs_50', title: 'ХРОНИК', description: 'Завершить 50 забегов', metric: 'runs', threshold: 50 },
   { id: 'runs_100', title: 'ЛЕГЕНДА ШТАММА', description: 'Завершить 100 забегов', metric: 'runs', threshold: 100 },
-  { id: 'evo_5', title: 'КОЛЛЕКЦИОНЕР МУТАЦИЙ', description: 'Выбрать 5 разных видов мутаций', metric: 'mutations', threshold: 5, unlockSkinId: 'skin.virulent-magenta' },
-  { id: 'daily_first', title: 'ВОЗВРАЩЕНИЕ', description: 'Посетить игру в первый день', metric: 'visitDays', threshold: 1 },
-  { id: 'streak_3', title: 'РЕГУЛЯРНОСТЬ', description: 'Посетить игру 3 дня подряд', metric: 'visitStreak', threshold: 3 },
-  { id: 'streak_7', title: 'НЕДЕЛЯ ЗАРАЖЕНИЯ', description: 'Посетить игру 7 дней подряд', metric: 'visitStreak', threshold: 7 },
-  { id: 'streak_30', title: 'МЕСЯЦ ПАНДЕМИИ', description: 'Посетить игру 30 дней подряд', metric: 'visitStreak', threshold: 30 },
-  { id: 'quests_10', title: 'КЛЕТОЧНАЯ СЕТЬ', description: 'Инфицировать 10 клеток хозяина', metric: 'hostCells', threshold: 10 },
-  { id: 'quests_50', title: 'РАСШИРЕНИЕ СЕТИ', description: 'Инфицировать 50 клеток хозяина', metric: 'hostCells', threshold: 50 },
+  { id: 'evo_5', title: 'КОЛЛЕКЦИОНЕР МУТАЦИЙ', description: 'Выбрать 5 разных обычных мутаций', metric: 'mutations', threshold: 5, unlockSkinId: 'skin.virulent-magenta' },
+  { id: 'daily_first', title: 'ВОЗВРАЩЕНИЕ', description: 'Впервые зайти в игру', metric: 'visitDays', threshold: 1 },
+  { id: 'streak_3', title: 'РЕГУЛЯРНОСТЬ', description: 'Заходить в игру 3 дня подряд', metric: 'visitStreak', threshold: 3 },
+  { id: 'streak_7', title: 'НЕДЕЛЯ ЗАРАЖЕНИЯ', description: 'Заходить в игру 7 дней подряд', metric: 'visitStreak', threshold: 7 },
+  { id: 'streak_30', title: 'МЕСЯЦ ПАНДЕМИИ', description: 'Заходить в игру 30 дней подряд', metric: 'visitStreak', threshold: 30 },
+  { id: 'quests_10', title: 'КЛЕТОЧНАЯ СЕТЬ', description: 'Заразить 10 клеток хозяина', metric: 'hostCells', threshold: 10 },
+  { id: 'quests_50', title: 'РАСШИРЕНИЕ СЕТИ', description: 'Заразить 50 клеток хозяина', metric: 'hostCells', threshold: 50 },
   { id: 'stars_1', title: 'ПЕРВАЯ ЭЛИТА', description: 'Победить одного элитного противника', metric: 'elites', threshold: 1 },
   { id: 'stars_500', title: 'ОХОТНИК НА ЭЛИТУ', description: 'Победить 25 элитных противников', metric: 'elites', threshold: 25, unlockSkinId: 'skin.gilded-prime' },
   { id: 'deaths_100', title: 'БЕССМЕРТНЫЙ', description: 'Завершить 100 забегов без победы', metric: 'losses', threshold: 100 },
   { id: 'rna_1k', title: 'НАКОПИТЕЛЬ', description: 'Собрать 1 000 РНК за завершённые забеги', metric: 'rnaCollected', threshold: 1_000 },
   { id: 'rna_10k', title: 'СБОРЩИК РНК', description: 'Собрать 10 000 РНК за завершённые забеги', metric: 'rnaCollected', threshold: 10_000 },
   { id: 'combo_50', title: 'РЕЗНЯ', description: 'Достичь комбо ×50 за один забег', metric: 'combo', threshold: 50, unlockSkinId: 'skin.abyssal-teal' },
-  { id: 'ghost_120', title: 'ПРИЗРАК', description: 'Выжить 120 секунд без урона за один забег', metric: 'noDamageMs', threshold: 120_000 },
+  { id: 'ghost_120', title: 'ПРИЗРАК', description: 'Продержаться 2 минуты подряд без урона', metric: 'noDamageMs', threshold: 120_000 },
   { id: 'winner', title: 'ИДЕАЛЬНЫЙ ЦИКЛ', description: 'Победить в забеге', metric: 'wins', threshold: 1 },
-  { id: 'time_10h', title: 'ДОЛГОЖИТЕЛЬ', description: 'Выжить суммарно 10 часов', metric: 'survivalMs', threshold: 36_000_000 },
+  { id: 'time_10h', title: 'ДОЛГОЖИТЕЛЬ', description: 'Продержаться в сумме 10 часов', metric: 'survivalMs', threshold: 36_000_000 },
 ];
 
 export const SKIN_CATALOG: readonly SkinDefinition[] = [
@@ -336,6 +336,9 @@ export class ClientCollection {
     this.persist();
     return true;
   }
+
+  /** Copy uncapped observations; milestone progress is capped at its threshold. */
+  get history(): Readonly<CounterState> { return { ...this.state.counters }; }
 
   snapshot(): CollectionSnapshot {
     const unlocked = new Set(this.state.unlockedAchievementIds);

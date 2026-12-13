@@ -426,6 +426,9 @@ const mark = (name, value, kind = 'real') => {
         state = await modalState();
         if (!state.modal) break;
       }
+      if (await page.evaluate(() => Boolean(window.__game.scene.getScene('UI').mutationResumeHint))) {
+        await page.touchscreen.tap(90, 510);
+      }
       const final = await modalState();
       if (final.modal) {
         const pointer = await page.evaluate(() => {
@@ -447,22 +450,28 @@ const mark = (name, value, kind = 'real') => {
      * Bring the game back to a running, unblocked state the way a player does:
      * resolve an open level-up modal and wait for the game to run again.
      */
-    const ensureRunningGame = async (label) => {
+    const ensureRunningGame = async (label, { openManualPause = false } = {}) => {
       let last = null;
       for (let attempt = 0; attempt < 40; attempt++) {
-        const state = await page.evaluate(() => {
+        const state = await page.evaluate(openPause => {
           const ui = window.__game.scene.getScene('UI');
           const gs = window.__game.scene.getScene('Game');
-          return {
+          const before = {
             active: window.__game.scene.isActive('Game'),
             modal: Boolean(ui?.modal),
             modalOpen: Boolean(ui?.modalOpen),
             canResumeFromHost: ui?.canResumeFromHost?.() ?? null,
             awaitingChoice: Boolean(gs?.awaitingChoice),
           };
-        });
+          // A natural XP pickup can open another mutation between two protocol
+          // calls. Request manual pause in the same turn as the running check.
+          const ready = before.active && !before.modal && !before.modalOpen && before.canResumeFromHost === true &&
+            (!openPause || (!before.awaitingChoice && !gs.queuedLevels));
+          if (ready && openPause) ui.showPauseMenu();
+          return { ...before, ready, manualPaused: ui.manualPaused };
+        }, openManualPause);
         last = state;
-        if (state.active && !state.modal && !state.modalOpen && state.canResumeFromHost === true) return state;
+        if (state.ready) return state;
         try {
           await resolveLevelUpModal();
         } catch (error) {
@@ -557,7 +566,14 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 700;
       window.__p11Tg.emit('viewportChanged');
     });
-    await page.waitForFunction(() => window.__p11MenuCreates >= 1 && window.__game.scale.height === 700);
+    // Scale changes before Phaser applies the queued Menu restart. Read controls
+    // only after the create listener has observed this exact viewport.
+    const waitForMenuFrame = (width, height) => waitUntil(sceneSnapshot,
+      `the Menu to be recreated at ${width}x${height}`, size =>
+        window.__game.scale.width === size.width && window.__game.scale.height === size.height &&
+        window.__p11MenuScale?.[0] === size.width && window.__p11MenuScale?.[1] === size.height,
+      { width, height });
+    await waitForMenuFrame(390, 700);
 
     const viewportLayout = await page.evaluate(() => {
       const game = window.__game;
@@ -596,7 +612,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await page.waitForFunction(() => window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
     mark('viewport: the frame returns to 390x600 on the next virtual viewport signal', {
       scale: await page.evaluate(() => [window.__game.scale.width, window.__game.scale.height]),
     });
@@ -716,16 +732,14 @@ const mark = (name, value, kind = 'real') => {
       const { COLLECTION_CATALOG, ClientCollection } = await import('/src/game/collection/ClientCollection.ts');
       const root = window.__game.scene.getScene('Menu').children.getByName('ofeliya-collection');
       const { fmtInt } = await import('/src/game/UiFormat.ts');
-      const { META_COPY } = await import('/src/game/UiCopy.ts');
       const all = []; const visit = o => { all.push(o); (o.list ?? []).forEach(visit); }; visit(root);
       const texts = all.filter(o => o.type === 'Text').map(o => o.text);
       const body = all.find(o => o.name === 'ofeliya-collection-body');
       if (!body) throw Error('collection milestone body missing');
       const bodyNodes = []; const visitBody = o => { bodyNodes.push(o); (o.list ?? []).forEach(visitBody); }; visitBody(body);
       const bodyTexts = bodyNodes.filter(o => o.type === 'Text').map(o => o.text);
-      const expectedProgress = new ClientCollection().snapshot().achievements.map(a => a.unlocked
-        ? '\u0412\u042b\u041f\u041e\u041b\u041d\u0415\u041d\u041e \u00b7 ' + fmtInt(a.progress) + ' / ' + fmtInt(a.threshold)
-        : fmtInt(a.progress) + ' / ' + fmtInt(a.threshold) + ' \u00b7 ' + META_COPY.remaining(Math.max(0, a.threshold - a.progress)));
+      const expectedProgress = new ClientCollection().snapshot().achievements.map(a =>
+        fmtInt(a.progress) + ' из ' + fmtInt(a.threshold));
       return {
         catalogSize: COLLECTION_CATALOG.length,
         progressRows: bodyTexts.filter(t => expectedProgress.includes(t)).length,
@@ -781,26 +795,29 @@ const mark = (name, value, kind = 'real') => {
     assert.ok(skins.owned.includes('strain-zero'), 'the default palette must always be owned');
     assert.equal(skins.selected, 'strain-zero', 'a fresh collection must select the default palette');
 
-    // Walk every skin page and collect the palettes the board actually shows.
+    // The replacement tint gallery uses a scroll list and a detail panel, not a second pager.
     const seenSkins = new Set(skins.buttonNames.map(n => n.replace('ofeliya-skin-', '')));
-    let skinsTruncated = false;
-    while (skins.nextEnabled) {
-      await tap('ofeliya-collection-next');
-      const skinPage = await page.evaluate(() => {
-        const root = window.__game.scene.getScene('Menu').children.getByName('ofeliya-collection');
-        const all = []; const visit = o => { all.push(o); (o.list ?? []).forEach(visit); }; visit(root);
-        const buttons = all.filter(o => o.name?.startsWith('ofeliya-skin-'));
-        const next = root.list.find(o => o.name === 'ofeliya-collection-next');
-        return { names: buttons.map(b => b.name), nextEnabled: Boolean(next?.input?.enabled) };
-      });
-      skinPage.names.forEach(n => seenSkins.add(n.replace('ofeliya-skin-', '')));
-      if (!skinPage.nextEnabled) skinsTruncated = true;
-      if (!skinPage.nextEnabled) break;
-    }
     for (const id of skins.catalogIds) {
-      assert.ok(seenSkins.has(id), `the skins tab must be able to show ${id}`);
+      if (seenSkins.has(id)) continue;
+      await page.mouse.move(155, 230);
+      await page.mouse.wheel(0, 720);
+      await page.waitForTimeout(150);
+      await tap('ofeliya-view-' + id);
+      const detail = await page.evaluate(async id => {
+        const { SKIN_CATALOG, ClientCollection } = await import('/src/game/collection/ClientCollection.ts');
+        const skin = SKIN_CATALOG.find(s => s.id === id);
+        const goal = new ClientCollection().snapshot().achievements.find(a => a.id === skin.earnedBy);
+        const body = window.__game.scene.getScene('Menu').children.getByName('ofeliya-collection').getByName('ofeliya-collection-body');
+        const select = body.getByName('ofeliya-skin-' + id);
+        const texts = body.list.map(o => o.text);
+        return { milestone: texts.includes(goal.title[0] + goal.title.slice(1).toLowerCase()),
+          locked: texts.includes('Как открыть') && !!select && !select.input?.enabled };
+      }, id);
+      assert.deepEqual(detail, {milestone: true, locked: true}, 'preview must explain the locked tint ' + id);
+      seenSkins.add(id);
     }
-    assert.ok(skinsTruncated, 'the skin pager must terminate on the last page');
+    assert.equal(seenSkins.size, skins.catalogSize, 'the gallery must expose all palettes');
+    assert.equal(skins.nextEnabled, false, 'one list replaces the tint pager');
     const lockedRejected = await page.evaluate(async () => {
       const { ClientCollection } = await import('/src/game/collection/ClientCollection.ts');
       const c = new ClientCollection();
@@ -811,7 +828,7 @@ const mark = (name, value, kind = 'real') => {
     assert.equal(lockedRejected.locked, false, 'a locked skin must be rejected');
     assert.equal(lockedRejected.unknown, false, 'an unknown skin must be rejected');
     assert.equal(lockedRejected.selected, 'strain-zero', 'a rejected selection must not change the palette');
-    mark('collection: skins tab pages through every palette, shows locked/owned state and rejects locked and unknown palettes',
+    mark('collection: skins tab shows every palette, shows locked/owned state and rejects locked and unknown palettes',
       { ...skins, seenSkins: [...seenSkins], ...lockedRejected });
 
     await tap('ofeliya-collection-lab');
@@ -821,15 +838,15 @@ const mark = (name, value, kind = 'real') => {
       const texts = all.filter(o => o.type === 'Text').map(o => o.text);
       const interactive = all.filter(o => o.input?.enabled).map(o => o.name || o.type);
       return {
-        informational: texts.some(t => t.includes('БЕЗ УСИЛЕНИЙ')),
-        noPermanentPower: texts.some(t => t.includes('не меняются')),
-        branches: ['МЕТАБОЛИЗМ', 'ХИТИН', 'ХЕМОТАКСИС'].filter(b => texts.some(t => t.includes(b))),
+        informational: texts.some(t => t.includes('Здесь только статистика.')),
+        noPermanentPower: texts.some(t => t.includes('Улучшения за РНК в лаборатории.')),
+        observations: ['Собрано РНК', 'Заражено клеток', 'Элитных врагов побеждено', 'Завершено забегов', 'Время в забегах', 'Дней подряд', 'Рекорд без урона'].filter(b => texts.some(t => t.includes(b))),
         interactiveControls: interactive,
       };
     });
     assert.equal(lab.informational, true, 'the lab must be labelled informational');
     assert.equal(lab.noPermanentPower, true, 'the lab must state that stats do not change');
-    assert.equal(lab.branches.length, 3, 'all three Muse research branches must be listed');
+    assert.equal(lab.observations.length, 7, 'the collection must show all seven read-only measurements');
     assert.deepEqual(lab.interactiveControls.filter(n => /buy|upgrade|purchase|buy/i.test(String(n))), [],
       'the lab must not expose a purchase control');
     mark('collection: lab tab is informational and exposes no permanent power control', lab);
@@ -939,9 +956,7 @@ const mark = (name, value, kind = 'real') => {
         window.__p11Tg.viewportHeight = h;
         window.__p11Tg.emit('viewportChanged');
       }, height);
-      await waitUntil(sceneSnapshot, `the frame to reach ${width}x${height}`,
-        size => window.__game.scale.width === size.width && window.__game.scale.height === size.height,
-        { width, height });
+      await waitForMenuFrame(width, height);
       const ctas = await readStableMenuCtas();
       assert.deepEqual(ctas.scale, [width, height], `the frame must reach ${width}x${height}`);
       assert.equal(ctas.actionInteractive, true, `the action CTA must stay interactive at ${width}x${height}`);
@@ -965,8 +980,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the frame to return to 390x600',
-      () => window.__game.scale.width === 390 && window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
 
     // Teardown during an active tween: open and close the board inside the reveal animation.
     const tweenTeardown = await page.evaluate(async () => {
@@ -995,7 +1009,9 @@ const mark = (name, value, kind = 'real') => {
         return null;
       };
       menu.showCodex();
-      find(menu.codexOverlay, 'ofeliya-meta-dock-collection').emit('pointerup');
+      const hit = find(menu.codexOverlay, 'ofeliya-meta-dock-collection');
+      hit.emit('pointerdown', menu.input.activePointer);
+      hit.emit('pointerup', menu.input.activePointer);
       const board = menu.children.getByName('ofeliya-collection');
       // The board belongs to the Menu scene, so its reveal tween lives in the
       // Menu tween manager, not the UI one.
@@ -1056,8 +1072,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 700;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the Menu to restart under the open board',
-      () => window.__game.scale.height === 700);
+    await waitForMenuFrame(390, 700);
     const afterRestart = await page.evaluate(() => {
       const menu = window.__game.scene.getScene('Menu');
       return {
@@ -1079,8 +1094,7 @@ const mark = (name, value, kind = 'real') => {
       window.__p11Tg.viewportHeight = 600;
       window.__p11Tg.emit('viewportChanged');
     });
-    await waitUntil(sceneSnapshot, 'the frame to return to 390x600',
-      () => window.__game.scale.width === 390 && window.__game.scale.height === 600);
+    await waitForMenuFrame(390, 600);
 
     await page.evaluate(() => { window.__game.scene.getScene('Menu').scene.start('Game'); });
     await page.waitForFunction(() => window.__game.scene.isActive('Game') && window.__game.scene.isActive('UI'));
@@ -1401,8 +1415,8 @@ const mark = (name, value, kind = 'real') => {
     await resolveLevelUpModal();
 
     // A manual pause owns the game: the host must neither take it over nor release it.
-    await ensureRunningGame('the manual pause contract');
-    await page.evaluate(() => { window.__game.scene.getScene('UI').showPauseMenu(); });
+    const requested = await ensureRunningGame('the manual pause contract', { openManualPause: true });
+    assert.equal(requested.manualPaused, true, 'the UI must accept manual pause on an unblocked game');
     await waitUntil(sceneSnapshot, 'the manual pause menu to pause the game',
       () => window.__game.scene.isPaused('Game'));
     const manual = await page.evaluate(() => {
@@ -1422,11 +1436,24 @@ const mark = (name, value, kind = 'real') => {
         },
       };
     });
+    assert.equal(manual.before.manualPaused, true, 'a manual pause must exist before host activation');
     assert.equal(manual.after.paused, true, 'host activation must not resume a manual pause');
     assert.equal(manual.after.manualPaused, true, 'the manual pause must stay owned by the UI');
-    await page.evaluate(() => { window.__game.scene.getScene('UI').closePauseMenu(true); });
+    // A mutation may legitimately pause the very first frame after resume.
+    // Observe the actual Phaser release, then resolve any new hand via touch.
+    await page.evaluate(() => {
+      const scenes = window.__game.scene;
+      const ui = scenes.getScene('UI');
+      window.__museManualRelease = null;
+      scenes.getScene('Game').events.once('resume', () => {
+        window.__museManualRelease = { active: scenes.isActive('Game'), manualPaused: ui.manualPaused };
+      });
+      ui.closePauseMenu(true);
+    });
     await waitUntil(sceneSnapshot, 'the manual pause menu to release the game',
-      () => window.__game.scene.isActive('Game'));
+      () => Boolean(window.__museManualRelease));
+    assert.deepEqual(await page.evaluate(() => window.__museManualRelease), { active: true, manualPaused: false });
+    await ensureRunningGame('the next platform transfer');
     mark('host lifecycle: a manual pause survives deactivated -> activated', manual);
 
     // ---------------------------------------------------------------- Phase 8

@@ -66,7 +66,7 @@ export const DAILY_MUTATORS: readonly DailyMutator[] = [
   {
     id: 'dense-swarm',
     title: 'МУТАТОР ДНЯ · ПЛОТНЫЙ РОЙ',
-    subtitle: 'ИММУННЫЕ ВЫХОДЯТ ГУСТЫМИ ВОЛНАМИ',
+    subtitle: 'ИММУННЫЕ КЛЕТКИ ИДУТ ПЛОТНЫМ СТРОЕМ',
     color: 0xff9b66,
     apply: (profile) =>
       withDeltas(profile, { mul: { spawnIntervalMultiplier: 0.9 }, add: { batchBonus: 1 } }),
@@ -74,7 +74,7 @@ export const DAILY_MUTATORS: readonly DailyMutator[] = [
   {
     id: 'frenzy-blood',
     title: 'МУТАТОР ДНЯ · ЛИХОРАДКА КРОВИ',
-    subtitle: 'ЭЛИТКИ ЧАЩЕ · ВРАГИ БЫСТРЕЕ',
+    subtitle: 'ЭЛИТНЫЕ ВРАГИ ЧАЩЕ · РОЙ БЫСТРЕЕ',
     color: 0xff4fb5,
     apply: (profile) =>
       withDeltas(profile, { mul: { eliteIntervalMultiplier: 0.75, enemySpeedMultiplier: 1.12 } }),
@@ -89,8 +89,8 @@ export const DAILY_MUTATORS: readonly DailyMutator[] = [
   },
   {
     id: 'sparse-lethal',
-    title: 'МУТАТОР ДНЯ · РЕЖЕ, НО КРЕПКИЕ',
-    subtitle: 'РОЙ РЕЖЕ · КАЖДЫЙ УДАР ОПАСНЕЕ',
+    title: 'МУТАТОР ДНЯ · МЕНЬШЕ, НО СИЛЬНЕЕ',
+    subtitle: 'ВРАГОВ МЕНЬШЕ · УДАРЫ СИЛЬНЕЕ',
     color: 0xff3e5f,
     apply: (profile) =>
       withDeltas(profile, {
@@ -100,7 +100,7 @@ export const DAILY_MUTATORS: readonly DailyMutator[] = [
   {
     id: 'cardiac-stress',
     title: 'МУТАТОР ДНЯ · СЕРДЕЧНЫЙ СТРЕСС',
-    subtitle: 'РИТМ ЧАЩЕ · ДАВЛЕНИЕ СИЛЬНЕЕ',
+    subtitle: 'СЕРДЦЕ БЬЁТСЯ ЧАЩЕ · ДАВЛЕНИЕ РАСТЁТ',
     color: 0xff6b4a,
     apply: (profile) =>
       withDeltas(profile, {
@@ -109,8 +109,8 @@ export const DAILY_MUTATORS: readonly DailyMutator[] = [
   },
   {
     id: 'elite-surge',
-    title: 'МУТАТОР ДНЯ · ЭЛИТНЫЙ НАПЛЫВ',
-    subtitle: 'ЛИДЕРЫ РОЯ ВЫХОДЯТ ЧАЩЕ · СТАЯ БОЛЬШЕ',
+    title: 'МУТАТОР ДНЯ · НАШЕСТВИЕ ЭЛИТЫ',
+    subtitle: 'БОЛЬШЕ ЭЛИТНЫХ ВРАГОВ · РОЙ КРУПНЕЕ',
     color: 0xffd56a,
     apply: (profile) =>
       withDeltas(profile, {

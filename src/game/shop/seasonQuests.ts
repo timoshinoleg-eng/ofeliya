@@ -73,7 +73,7 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   {
     id: 'season.runs-10',
     title: 'Десять забегов',
-    desc: 'Завершите 10 забегов за сезон',
+    desc: 'Заверши 10 забегов за сезон',
     metric: 'runs',
     target: 10,
     track: 'free',
@@ -81,8 +81,8 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   },
   {
     id: 'season.kills-500',
-    title: 'Пятьсот уничтоженных',
-    desc: 'Уничтожьте 500 врагов за сезон',
+    title: 'Пятьсот врагов',
+    desc: 'Уничтожь 500 врагов за сезон',
     metric: 'kills',
     target: 500,
     track: 'free',
@@ -91,7 +91,7 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   {
     id: 'season.rna-5000',
     title: 'Сборщик РНК',
-    desc: 'Соберите 5000 РНК за сезон',
+    desc: 'Собери 5 000 РНК за сезон',
     metric: 'rna',
     target: 5000,
     track: 'free',
@@ -100,7 +100,7 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   {
     id: 'season.bosses-3',
     title: 'Охотник на боссов',
-    desc: 'Победите 3 боссов за сезон',
+    desc: 'Победи трёх боссов за сезон',
     metric: 'bosses',
     target: 3,
     track: 'free',
@@ -108,8 +108,8 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   },
   {
     id: 'season.kills-2000',
-    title: 'Две тысячи уничтоженных',
-    desc: 'Уничтожьте 2000 врагов за сезон',
+    title: 'Две тысячи врагов',
+    desc: 'Уничтожь 2 000 врагов за сезон',
     metric: 'kills',
     target: 2000,
     track: 'paid',
@@ -118,7 +118,7 @@ export const SEASON_MISSIONS: readonly SeasonMissionDef[] = [
   {
     id: 'season.mutations-50',
     title: 'Пятьдесят мутаций',
-    desc: 'Выберите 50 мутаций за сезон',
+    desc: 'Выбери 50 мутаций за сезон',
     metric: 'mutations',
     target: 50,
     track: 'paid',
@@ -145,7 +145,7 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   {
     id: 'season.runs-25',
     title: 'Двадцать пять забегов',
-    desc: 'Завершите 25 забегов за сезон',
+    desc: 'Заверши 25 забегов за сезон',
     metric: 'runs',
     target: 25,
     track: 'free',
@@ -154,7 +154,7 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   {
     id: 'season.kills-400',
     title: 'Первые четыреста',
-    desc: 'Уничтожьте 400 врагов за сезон',
+    desc: 'Уничтожь 400 врагов за сезон',
     metric: 'kills',
     target: 400,
     track: 'free',
@@ -163,7 +163,7 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   {
     id: 'season.rna-6000',
     title: 'Сборщик РНК',
-    desc: 'Соберите 6000 РНК за сезон',
+    desc: 'Собери 6 000 РНК за сезон',
     metric: 'rna',
     target: 6000,
     track: 'free',
@@ -172,7 +172,7 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   {
     id: 'season.bosses-4',
     title: 'Охотник на боссов',
-    desc: 'Победите 4 боссов за сезон',
+    desc: 'Победи четырёх боссов за сезон',
     metric: 'bosses',
     target: 4,
     track: 'free',
@@ -180,8 +180,8 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   },
   {
     id: 'season.kills-2400',
-    title: 'Две тысячи четыреста',
-    desc: 'Уничтожьте 2400 врагов за сезон',
+    title: '2 400 врагов',
+    desc: 'Уничтожь 2 400 врагов за сезон',
     metric: 'kills',
     target: 2400,
     track: 'paid',
@@ -190,7 +190,7 @@ export const SEASON_MISSIONS_DECEMBER: readonly SeasonMissionDef[] = [
   {
     id: 'season.mutations-60',
     title: 'Шестьдесят мутаций',
-    desc: 'Выберите 60 мутаций за сезон',
+    desc: 'Выбери 60 мутаций за сезон',
     metric: 'mutations',
     target: 60,
     track: 'paid',

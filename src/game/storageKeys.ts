@@ -104,4 +104,16 @@ export const STORAGE_KEYS: Record<string, StorageKeyInfo> = {
     owner: 'src/systems/PerformanceProfile.ts',
     format: 'строка: выбранный tier производительности (low/medium/high)',
   },
+  'ofeliya.short-mission.survive.v1': {
+    owner: 'src/game/missions/ShortMissionStore.ts',
+    format: 'JSON: { runIds: string[], bestTimeMs: number } — победы «Пережить волну»',
+  },
+  'ofeliya.short-mission.rna.v1': {
+    owner: 'src/game/missions/ShortMissionStore.ts',
+    format: 'JSON: { runIds: string[], bestTimeMs: number } — победы «Собрать РНК»',
+  },
+  'ofeliya.short-mission.shield.v1': {
+    owner: 'src/game/missions/ShortMissionStore.ts',
+    format: 'JSON: { runIds: string[], bestTimeMs: number } — победы «Разрушить защиту»',
+  },
 };

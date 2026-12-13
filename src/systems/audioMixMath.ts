@@ -3,14 +3,13 @@ export const MASTER_GAIN = 0.8;
 export const MUSIC_GAIN = 0.65;
 /**
  * Licensed-bed loudness correction. Every bed is mastered to −14 LUFS / −1 dBTP
- * (see tools/audio/master_audio.py and public/audio/audio-manifest.json), so no
- * per-bed correction is needed anymore. The trim node stays in the graph as the
- * anchored place for future beds that ship outside the mastering contract.
+ * (see tools/audio/master_audio.py). Give the two original beds extra headroom
+ * for combat alerts and menu clicks, without attenuating the alert bus itself.
  */
-export const MUSIC_BED_TRIMS = [1, 1, 1, 1, 1, 1, 1] as const;
+export const MUSIC_BED_TRIMS = [1, 1, 1, 1, 1, 1, 1, 0.54, 0.53] as const;
 export const SFX_ROLE_GAINS = {
   shoot: 0.12, hit: 0.16, pickup: 0.28, pickup2: 0.28, pickup3: 0.28, click: 0.20,
-  levelup: 0.50, hurt: 0.55, nova: 0.48, elite: 0.50,
+  levelup: 0.50, exit: 0.44, hurt: 0.55, nova: 0.48, elite: 0.50,
   boss: 0.60, bossphase: 0.62, gameover: 0.58, victory: 0.58,
   infect: 0.42, lysis: 0.62,
   // 'kill' is procedural-only (no sample ever loads), so this gain never

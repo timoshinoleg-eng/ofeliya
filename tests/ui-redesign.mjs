@@ -8,6 +8,7 @@
  * Run with: node tests/ui-redesign.mjs
  */
 import assert from 'node:assert/strict';
+import pressAtlas from './atlas-press.cjs';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -297,7 +298,7 @@ try {
       `the tagline is missing at ${viewport.width}x${viewport.height}`
     );
     assert.ok(
-      menu.allText.some((t) => t.includes('Рекорд: 15:20') && t.includes('Уничтожено: 2')),
+      menu.allText.some((t) => t.includes('Рекорд выживания: 15:20') && t.includes('Рекорд за забег: уничтожено 2')),
       `the record line is missing at ${viewport.width}x${viewport.height}`
     );
     assert.ok(
@@ -406,10 +407,22 @@ try {
     await resumePage.goto(base, { waitUntil: 'domcontentloaded' });
     await resumePage.waitForFunction(() => window.__game?.scene.isActive('Menu'), null, { timeout: 20000 });
     // Start a run so the game writes a real checkpoint, then come back to the menu.
-    await resumePage.evaluate(() => {
-      const scene = window.__game.scene.getScene('Menu');
-      scene.children.list.find((o) => o.name === 'ofeliya-menu-action-bg').emit('pointerup');
+    const start = await resumePage.evaluate(async () => {
+      const game = window.__game;
+      const action = game.scene.getScene('Menu').children.getByName('ofeliya-menu-action-bg');
+      const { centerX, centerY } = action.getBounds();
+      const rect = game.canvas.getBoundingClientRect();
+      action.emit('pointerup'); // An unmatched release must not count as a tap.
+      for (let i = 0; i < 2; i++) await new Promise(resolve => game.events.once('poststep', resolve));
+      return {
+        idle: game.scene.isActive('Menu') && !game.scene.isActive('Game') &&
+          !document.querySelector('[data-ofeliya-video]') && !localStorage.getItem('ofeliya_run_checkpoint_v1'),
+        x: rect.left + centerX * rect.width / game.scale.width,
+        y: rect.top + centerY * rect.height / game.scale.height,
+      };
     });
+    assert.ok(start.idle, 'a bare pointerup unexpectedly started a campaign');
+    await resumePage.touchscreen.tap(start.x, start.y);
     await resumePage.waitForFunction(() => window.__game?.scene.isActive('Game'), null, { timeout: 20000 });
     await resumePage.waitForFunction(
       () => Boolean(localStorage.getItem('ofeliya_run_checkpoint_v1')),
@@ -584,11 +597,11 @@ try {
       'an absent critical or legendary mutation must render nothing'
     );
     assert.ok(
-      defeat.overlayTexts.some((t) => t.startsWith('Архетип: ')),
+      defeat.overlayTexts.some((t) => t.startsWith('Твой стиль: ')),
       'the build must be named as an archetype'
     );
     assert.ok(
-      defeat.overlayTexts.some((t) => t.startsWith('Архетип: Снарядный штамм (')),
+      defeat.overlayTexts.some((t) => t.startsWith('Твой стиль: Снарядный штамм (')),
       `the archetype must be named in full: ${defeat.overlayTexts.join(' | ')}`
     );
     assert.ok(
@@ -639,7 +652,7 @@ try {
     // the codex.
     const withEntries = await renderResult({ ...baseResult, newAchievements: ['first-contact'] });
     assert.ok(
-      withEntries.overlayTexts.some((t) => t.startsWith('★ Открыто в Кодексе: +1 запись')),
+      withEntries.overlayTexts.some((t) => t.startsWith('★ Новых записей в Кодексе: 1')),
       `the codex plate is wrong: ${withEntries.overlayTexts.join(' | ')}`
     );
     assert.ok(
@@ -669,7 +682,7 @@ try {
     // A resumed run is never ranked and never invents a board.
     const resumed = await renderResult({ ...baseResult, resumed: true });
     assert.ok(
-      resumed.overlayTexts.some((t) => t.includes('Тренировка') && t.includes('продолженный забег')),
+      resumed.overlayTexts.some((t) => t.includes('Тренировка') && t.includes('из сохранения')),
       'a resumed run must state its neutral status'
     );
     assert.ok(
@@ -784,7 +797,7 @@ try {
     assert.ok(!tasks.texts.some((t) => t.includes('00:00 UTC')), 'no UTC string on the daily tasks');
     assert.ok(!tasks.texts.some((t) => t.includes('без наград')), 'no reward disclaimer on the daily tasks');
     assert.ok(
-      tasks.texts.some((t) => /^\d+\s\/\s\d+ · остал(ся|ось) \d+$/.test(t) || t === '◆ ВЫПОЛНЕНО'),
+      tasks.texts.some((t) => /^\d+\s\/\s\d+ · осталось: \d+$/.test(t) || t === '◆ ВЫПОЛНЕНО'),
       `a task must show its fraction or its completed state: ${tasks.texts.join(' | ')}`
     );
 
@@ -792,11 +805,11 @@ try {
 
     const codex = await openMeta('codex');
     await shot(metaPage, `codex-${viewport.width}x${viewport.height}.png`);
-    assert.ok(codex.overlayTexts.includes('КОДЕКС'), 'the codex title is wrong');
+    assert.ok(codex.overlayTexts.includes('Кодекс'), 'the codex title is wrong');
     assert.ok(!codex.overlayTexts.some((t) => t.includes('STRAIN-0')), 'no strain code in the codex');
 
     // The codex body lives in a nested container: read the whole surface.
-    const codexBody = await metaPage.evaluate(() => {
+    const codexTexts = () => metaPage.evaluate(() => {
       const menu = window.__game.scene.getScene('Menu');
       const overlay = menu.children.list.find((o) => o.name === 'ofeliya-codex');
       const visit = (node, out) => {
@@ -808,47 +821,29 @@ try {
       };
       return overlay ? visit(overlay, []) : [];
     });
-    // The tab is named after its content: it shows the critical mutations.
-    const codexTabs = await metaPage.evaluate(() => {
-      const menu = window.__game.scene.getScene('Menu');
-      const overlay = menu.children.list.find((o) => o.name === 'ofeliya-codex');
-      return overlay
-        ? overlay.list.filter((o) => o.type === 'Text' && o.input?.enabled).map((o) => o.text)
-        : [];
-    });
-    assert.deepEqual(
-      codexTabs,
-      ['СИНЕРГИИ', 'ЛЕГЕНДАРНЫЕ', 'МАСТЕРСТВО'],
-      'the codex tabs must be named after their content'
-    );
-    // The header names the open records and the runs; the achievement counter is
-    // not a codex record and does not belong into the codex.
-    assert.ok(
-      codexBody.some((t) => /^Открыто записей: \d+\/9 · Забегов: \d+$/.test(t)),
-      `the codex header is wrong: ${codexBody.join(' | ')}`
-    );
-    assert.ok(!codexBody.some((t) => t.includes('ДОСТИЖЕНИЯ')), 'the achievement counter must be gone');
-    // Every locked synergy names its own recipe.
-    assert.ok(
-      codexBody.some((t) => t.includes('ЗАКРЫТАЯ СИНЕРГИЯ')),
-      'a locked synergy must be named'
-    );
-    for (const recipe of [
-      'БЕЛКОВЫЕ ШИПЫ III + ПРОНИКНОВЕНИЕ II',
-      'КАПСИДНЫЕ СПУТНИКИ III + ПОДВИЖНОСТЬ/РЕПЛИКАЦИЯ II',
-      'МЕМБРАННЫЙ ИМПУЛЬС III + РНК-АФФИНИТЕТ II',
+    const codexBody = await codexTexts();
+    const tabs = ['Синергии','Легенды','Мастерство'];
+    assert.deepEqual(codex.overlayTexts.filter(t => tabs.includes(t)), tabs);
+    assert.ok(codexBody.includes('0/9 записей'), 'header counts discoveries only');
+    assert.ok(!codexBody.some(t => t.includes('ДОСТИЖЕНИЯ')), 'the achievement counter must be gone');
+    // Every locked synergy names its own recipe in the selected detail view.
+    for (const [id, first, second] of [
+      ['prism', 'Белковые шипы', 'Проникновение'],
+      ['halo', 'Капсидные спутники', 'Подвижный штамм или Быстрая репликация'],
+      ['singularity', 'Мембранный импульс', 'РНК-аффинитет']
     ]) {
-      assert.ok(codexBody.some((t) => t.includes(recipe)), `the Codex is missing the real recipe: ${recipe}`);
+      if (id !== 'prism') await pressAtlas(metaPage, 'ofeliya-codex-' + id);
+      const recipe = await codexTexts();
+      assert.ok(recipe.includes('Как открыть') && recipe.includes('Собери на одном этапе'));
+      assert.ok(recipe.includes('III') && recipe.includes(first) && recipe.includes('II') && recipe.includes(second),
+        'the Codex is missing the real recipe: ' + id);
     }
-    assert.ok(
-      codexBody.some((t) => t.includes('Открываются при совмещении двух совместимых ветвей')),
-      'the synergy section must explain itself'
-    );
     assert.ok(!codexBody.some((t) => t.includes('НЕ ОТКРЫТО')), 'three identical locked cards must be gone');
     assert.ok(!codexBody.includes('КВЕСТЫ'), 'the codex must not carry a stray quest link');
     assert.ok(
       codex.overlayNames.includes('ofeliya-meta-dock-tasks') && codex.overlayNames.includes('ofeliya-meta-dock-codex')
-        && codex.overlayNames.includes('ofeliya-meta-dock-collection'),
+        && codex.overlayNames.includes('ofeliya-meta-dock-collection')
+        && codex.overlayNames.includes('ofeliya-meta-dock-lab') && codex.overlayNames.includes('ofeliya-meta-dock-strains'),
       'the codex must own the internal meta dock'
     );
     assert.ok(
@@ -856,37 +851,19 @@ try {
       'the rating must not be part of the internal meta dock'
     );
 
-    // The mastery tab: the branch rows and the mode rows.
-    await metaPage.evaluate(() => {
-      const menu = window.__game.scene.getScene('Menu');
-      const overlay = menu.children.list.find((o) => o.name === 'ofeliya-codex');
-      const tab = overlay.list.find((o) => o.type === 'Text' && o.text === 'МАСТЕРСТВО');
-      tab.emit('pointerup');
-    });
-    await metaPage.waitForTimeout(250);
-    const mastery = await metaPage.evaluate(() => {
-      const menu = window.__game.scene.getScene('Menu');
-      const overlay = menu.children.list.find((o) => o.name === 'ofeliya-codex');
-      const visit = (node, out) => {
-        for (const child of node.list ?? []) {
-          if (child.type === 'Text' && typeof child.text === 'string') out.push(child.text);
-          visit(child, out);
-        }
-        return out;
-      };
-      return overlay ? visit(overlay, []) : [];
-    });
-    assert.ok(mastery.includes('ПРОХОЖДЕНИЕ РЕЖИМОВ'), 'the mastery section must be named');
+    await pressAtlas(metaPage, 'ofeliya-codex-mastery');
+    const mastery = await codexTexts();
+    assert.ok(mastery.includes('Кампания'), 'the mastery section must be named');
     assert.ok(
-      mastery.some((t) => /^(◆ )?(Стандарт|Напряжение) — (пройдено: \d+ · рекорд: |ещё не пройдена)/.test(t)),
+      mastery.some((t) => /^(◆ )?(Стандарт|Напряжение) · (побед: \d+ · рекорд: |без побед · лучшее время: |пока без побед)/.test(t)),
       `the mode rows are wrong: ${mastery.join(' | ')}`
     );
     assert.ok(
-      mastery.some((t) => /Снарядный штамм · \d\/2 — /.test(t)),
+      mastery.includes('Снарядный штамм') && mastery.filter(t => t === '0/2').length === 3,
       `the branch rows are wrong: ${mastery.join(' | ')}`
     );
     assert.ok(
-      mastery.some((t) => /— (дальше: |Выполнено)/.test(t)),
+      mastery.filter(t => /^Дальше: .+/.test(t)).length === 3,
       'a branch row must state its state in words'
     );
     assert.ok(
@@ -905,7 +882,7 @@ try {
       `the codex must not carry a lifetime kill counter: ${mastery.join(' | ')}`
     );
     assert.ok(
-      mastery.some((t) => /^Открыто записей: \d+\/9 · Забегов: \d+$/.test(t)),
+      mastery.includes('0/9 записей') && mastery.includes('Забегов: 3'),
       `the codex must keep its own progress line: ${mastery.join(' | ')}`
     );
 
@@ -925,7 +902,7 @@ try {
         return null;
       };
       const bounds = (o) => (o ? JSON.parse(JSON.stringify(o.getBounds())) : null);
-      const dockItems = ['ofeliya-meta-dock-tasks', 'ofeliya-meta-dock-codex', 'ofeliya-meta-dock-collection']
+      const dockItems = ['ofeliya-meta-dock-lab', 'ofeliya-meta-dock-strains', 'ofeliya-meta-dock-codex', 'ofeliya-meta-dock-collection']
         .map((name) => bounds(find(board, name)))
         .filter(Boolean);
       return {
@@ -955,11 +932,16 @@ try {
     );
 
     // The shells tab carries the one explanation of the cosmetic tab.
-    await metaPage.evaluate(() => {
-      const menu = window.__game.scene.getScene('Menu');
-      const board = menu.children.list.find((o) => o.name === 'ofeliya-collection');
-      board.list.find((o) => o.name === 'ofeliya-collection-shells')?.emit('pointerup');
-    });
+    const selectTab = async (id) => {
+      const point = await metaPage.evaluate(id => {
+        const menu = window.__game.scene.getScene('Menu');
+        const board = menu.children.getByName('ofeliya-collection');
+        const b = board.getByName('ofeliya-collection-' + id).getBounds();
+        return [b.centerX, b.centerY];
+      }, id);
+      await metaPage.touchscreen.tap(...point);
+    };
+    await selectTab('shells');
     await metaPage.waitForTimeout(250);
     const shells = await metaPage.evaluate(() => {
       const menu = window.__game.scene.getScene('Menu');
@@ -986,16 +968,16 @@ try {
         interactiveNames: collectInteractive(board, []),
       };
     });
-    assert.ok(collection.texts.includes('КОЛЛЕКЦИЯ'), 'the collection title is wrong');
-    assert.ok(collection.texts.includes('ОБОЛОЧКИ'), 'the shells tab is wrong');
-    assert.ok(collection.texts.includes('ВЕХИ'), 'the milestones tab is wrong');
-    assert.ok(collection.texts.includes('ЛАБОРАТОРИЯ'), 'the lab tab is wrong');
+    assert.ok(collection.texts.includes('Коллекция'), 'the collection title is wrong');
+    assert.ok(collection.texts.includes('Оттенки'), 'the shells tab is wrong');
+    assert.ok(collection.texts.includes('Вехи'), 'the milestones tab is wrong');
+    assert.ok(collection.texts.includes('История'), 'the lab tab is wrong');
     assert.ok(
       !collection.texts.some((t) => t.includes('серия') || t.includes('Посещений')),
       'the collection must not carry the streak or the visit line'
     );
     assert.ok(
-      shells.texts.some((t) => t.includes('Оболочки меняют только внешний вид')),
+      shells.texts.some((t) => t.includes('Оттенки меняют только «Нулевого»')),
       'the shells need one explanation'
     );
     assert.ok(
@@ -1021,19 +1003,19 @@ try {
     // A shell names its kind and the way to open it; a locked shell never
     // offers a select action.
     assert.ok(
-      shells.texts.some((t) => t.includes('Штамм «Нулевой»') && t.includes('Базовая оболочка')),
+      shells.texts.includes('Исходный') && shells.texts.includes('Выбран'),
       `the shell must name its kind: ${shells.texts.join(' | ')}`
     );
     assert.ok(
-      shells.texts.some((t) => t.includes('Био-оболочка')),
+      shells.texts.includes('Оттенки «Нулевого»') && shells.texts.includes('Вирулентная магента'),
       'a bio shell must name its kind'
     );
     assert.ok(
-      shells.texts.some((t) => t.startsWith('Чтобы открыть: выполни веху «')),
+      shells.texts.includes('Коллекционер мутаций') && shells.texts.some(t => t.includes('5 разных обычных мутаций')),
       'a locked shell must name the milestone that opens it'
     );
     assert.ok(
-      shells.texts.includes('ЗАКРЫТО'),
+      shells.texts.includes('Как открыть') && shells.texts.includes('0 из 5'),
       'a locked shell must state that it is locked'
     );
     assert.ok(
@@ -1044,7 +1026,7 @@ try {
     // counter of the group is the progress of the milestones, never a lifetime
     // total: the collection does not keep one.
     assert.ok(
-      collection.texts.some((t) => t.startsWith('Уничтожение иммунных клеток (в прогрессе вех: ')),
+      collection.texts.some((t) => t.startsWith('Уничтожено врагов: ')),
       `the milestone group needs one header: ${collection.texts.join(' | ')}`
     );
     assert.ok(
@@ -1052,7 +1034,7 @@ try {
       'the milestone group must not promise a lifetime total'
     );
     assert.ok(
-      collection.texts.some((t) => t === '500 противников всего'),
+      collection.texts.some((t) => t === 'Уничтожить 500 врагов'),
       'a kill milestone must name its target once'
     );
     assert.ok(
@@ -1060,7 +1042,7 @@ try {
       'the repeated kill phrase must be gone'
     );
     assert.ok(
-      collection.texts.some((t) => / · остал(ся|ось) \d+$/.test(t)),
+      collection.texts.some((t) => /^Осталось: \d+$/.test(t)),
       'an open milestone must state its rest'
     );
 
@@ -1072,11 +1054,7 @@ try {
     }
     assert.deepEqual(metaErrors, [], 'page errors in the meta surfaces');
     await shot(metaPage, `collection-${viewport.width}x${viewport.height}.png`);
-    await metaPage.evaluate(() => {
-      const menu = window.__game.scene.getScene('Menu');
-      const board = menu.children.list.find((o) => o.name === 'ofeliya-collection');
-      board.list.find((o) => o.name === 'ofeliya-collection-milestones')?.emit('pointerup');
-    });
+    await selectTab('milestones');
     await metaPage.waitForTimeout(200);
     await shot(metaPage, `collection-milestones-${viewport.width}x${viewport.height}.png`);
     await metaPage.close();

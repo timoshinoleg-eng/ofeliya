@@ -41,8 +41,33 @@ import {
   totalLevels,
 } from '../game/lab/LabState';
 import { showMetaToast } from './RetentionOverlays';
+import { createMetaDock, type MetaDockTarget } from './modal';
+import type { MenuKeyboard } from './MenuKeyboard';
+import { bindMenuTap } from './MenuTap';
+import { SCROLL_TAP_THRESHOLD_PX } from './ScrollViewport';
 
 const DEPTH = 60;
+const CONFIRM = 'ofeliya-lab-confirm';
+
+// bindMenuTap pairs pointer + downTime and rejects Phaser's touchcancel-up,
+// pointerout and loss of focus. A drag can also stay entirely inside a button:
+// remember crossing the threshold even if it ends back at the starting point.
+function bindLabTap(button: Phaser.GameObjects.Rectangle, activate: () => void): void {
+  let press: Phaser.Input.Pointer | undefined;
+  const disarm = () => { press = undefined; };
+  button.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    press = p?.wasTouch || p?.button === 0 ? p : undefined;
+  });
+  button.on('pointermove', (p: Phaser.Input.Pointer) => {
+    if (press && press === p && p.getDistance() >= SCROLL_TAP_THRESHOLD_PX) disarm();
+  });
+  button.on('wheel', disarm);
+  window.addEventListener('scroll', disarm, true);
+  button.once('destroy', () => window.removeEventListener('scroll', disarm, true));
+  bindMenuTap(button, () => {
+    if (press && press.getDistance() < SCROLL_TAP_THRESHOLD_PX) activate();
+  });
+}
 
 function dimBackground(scene: Phaser.Scene): Phaser.GameObjects.Rectangle {
   const W = scene.scale.width;
@@ -68,8 +93,8 @@ function closeButton(
     })
     .setOrigin(0.5)
     .setResolution(2)
-    .setDepth(DEPTH + 2)
-    .setInteractive({ useHandCursor: true });
+    .setDepth(DEPTH + 2);
+  btn.setInteractive(new Phaser.Geom.Rectangle((btn.width - 44) / 2, (btn.height - 44) / 2, 44, 44), Phaser.Geom.Rectangle.Contains);
   btn.on('pointerup', () => {
     Sfx.play('click');
     onClose();
@@ -81,14 +106,16 @@ function closeButton(
  * Панель лаборатории: 3 ветки апгрейдов + блок престижа.
  * Перерисовывается после каждой покупки/сброса (render()).
  *
- * Возвращает handle для внешнего закрытия (например, по Escape из меню):
+ * back() закрывает сначала подтверждение, затем лабораторию.
  * close() идемпотентен и вызывает тот же onClose, что и внутренние пути
  * закрытия (крестик, клик по затемнению). В неактивной сцене возвращает null.
  */
 export function showLabPanel(
   scene: Phaser.Scene,
-  onClose: () => void
-): { close: () => void } | null {
+  onClose: () => void,
+  navigate: (target: MetaDockTarget) => void,
+  keyboard?: MenuKeyboard
+): { close: () => void; back: () => void } | null {
   if (!scene || !scene.scene.isActive()) return null;
   const W = scene.scale.width;
   const H = scene.scale.height;
@@ -97,12 +124,12 @@ export function showLabPanel(
   const dim = dimBackground(scene);
   root.add(dim);
 
-  const panelW = Math.min(W - 48, 360);
-  const rowH = 108;
+  const panelW = Math.min(W - 16, 360);
+  const rowH = Math.min(108, Math.floor((H - 256) / 3));
   const prestigeH = 118;
-  const panelH = 92 + LAB_BRANCHES.length * rowH + prestigeH + 12;
+  const panelH = 66 + LAB_BRANCHES.length * rowH + prestigeH + 8;
   const cx = W / 2;
-  const cy = H / 2;
+  const cy = H / 2 - 24;
 
   const panel = scene.add
     .rectangle(cx, cy, panelW, panelH, ROLE.surface.panel, PANEL.card)
@@ -132,20 +159,35 @@ export function showLabPanel(
     .setOrigin(0.5)
     .setResolution(2);
   root.add(balanceText);
-  root.add(closeButton(scene, cx + panelW / 2 - 20, headerY, destroy));
+  root.add(closeButton(scene, cx + panelW / 2 - 23, headerY, destroy));
 
   // Контент перерисовывается: ветки + престиж.
   const content = scene.add.container(0, 0);
+  const scope = keyboard?.createScope({ escape: () => { back(); return true; }, blocked: () => !!content.getByName(CONFIRM) });
+  const dock = createMetaDock(scene, root, {
+    x: cx, y: cy + panelH / 2 + 24, width: panelW, active: 'lab',
+    onSelect: target => { if (!content.getByName(CONFIRM)) { destroy(); navigate(target); } },
+  });
+  scope?.setControls(dock);
   root.add(content);
 
   let closed = false;
   function destroy(): void {
     if (closed) return;
     closed = true;
+    PlatformBridge.setBackHandler(null);
+    scope?.destroy();
     root.destroy();
     onClose();
   }
-  dim.on('pointerup', destroy);
+  function back(): void {
+    if (closed) return;
+    const dialog = content.getByName(CONFIRM);
+    if (dialog) dialog.destroy();
+    else destroy();
+  }
+  PlatformBridge.setBackHandler(back);
+  bindLabTap(dim, destroy);
 
   function render(): void {
     content.removeAll(true);
@@ -154,7 +196,7 @@ export function showLabPanel(
 
     LAB_BRANCHES.forEach((branch, i) => {
       const level = getBranchLevel(st, branch.id);
-      const y = cy - panelH / 2 + 92 + i * rowH + rowH / 2;
+      const y = cy - panelH / 2 + 66 + i * rowH + rowH / 2;
       const left = cx - panelW / 2 + 16;
       const rowW = panelW - 32;
       const maxed = level >= branch.maxLevel;
@@ -191,7 +233,7 @@ export function showLabPanel(
 
       // Кнопка покупки.
       const btnW = 108;
-      const btnH = 36;
+      const btnH = 44;
       const btnX = cx + panelW / 2 - 16 - btnW / 2;
       const btnY = y + 2;
       const affordable = maxed || canAfford(branch, level);
@@ -215,8 +257,8 @@ export function showLabPanel(
       if (!maxed) {
         btn.on('pointerdown', () => btn.setAlpha(0.6));
         btn.on('pointerout', () => btn.setAlpha(affordable ? 1 : 0.45));
-        btn.on('pointerup', () => {
-          btn.setAlpha(affordable ? 1 : 0.45);
+        btn.on('pointerup', () => btn.setAlpha(affordable ? 1 : 0.45));
+        bindLabTap(btn, () => {
           if (!affordable) return; // недостаточно RNA — кнопка приглушена
           const res = buyLabUpgrade(branch.id);
           if (!res.ok) {
@@ -244,7 +286,7 @@ export function showLabPanel(
       }
     });
 
-    renderPrestige(content, cx, cy, panelW, panelH, render, destroy);
+    renderPrestige(content, cx, cy, panelW, panelH, render);
   }
 
   function canAfford(branch: LabBranch, level: number): boolean {
@@ -259,7 +301,7 @@ export function showLabPanel(
     scene.tweens.add({ targets: root, alpha: 1, duration: 160 });
     scene.tweens.add({ targets: panel, scale: 1, duration: 200, ease: 'Back.easeOut' });
   }
-  return { close: destroy };
+  return { close: destroy, back };
 }
 
 /** Блок престижа внизу панели + диалог подтверждения. */
@@ -269,8 +311,7 @@ function renderPrestige(
   cy: number,
   panelW: number,
   panelH: number,
-  render: () => void,
-  destroy: () => void
+  render: () => void
 ): void {
   const scene = content.scene;
   const st = loadLabState();
@@ -289,7 +330,7 @@ function renderPrestige(
   );
   content.add(
     scene.add
-      .text(left, top + 20, `Бонус: +${st.prestigeCount * 10}% к доходу РНК`, {
+      .text(left, top + 20, `Бонус к наградам в РНК: +${st.prestigeCount * 10}%`, {
         fontFamily: FONT,
         fontSize: '11px',
         color: VISUAL_TEXT.muted,
@@ -301,7 +342,7 @@ function renderPrestige(
 
   content.add(
     scene.add
-      .text(left, top + 36, `Сброс уровней и запаса РНК ради постоянного бонуса. Нужно уровней: ${required}.`, {
+      .text(left, top + 36, `Обменяй все уровни и запас РНК на постоянный бонус. Нужно уровней: ${required}.`, {
         fontFamily: FONT,
         fontSize: '11px',
         color: VISUAL_TEXT.muted,
@@ -312,9 +353,9 @@ function renderPrestige(
 
   const canPrestige = totalLevels(st) >= required;
   const btnW = 150;
-  const btnH = 34;
+  const btnH = 44;
   const btnX = cx;
-  const btnY = top + 84;
+  const btnY = top + 91;
   const btn = scene.add
     .rectangle(btnX, btnY, btnW, btnH, ROLE.surface.panel, PANEL.button)
     .setStrokeStyle(BORDER.thin, 0xff8a8a, canPrestige ? 0.8 : 0.3)
@@ -333,25 +374,24 @@ function renderPrestige(
   content.add(label);
 
   if (canPrestige) {
-    btn.on('pointerup', () => {
+    bindLabTap(btn, () => {
       Sfx.play('click');
-      showPrestigeConfirm(scene, render, destroy);
+      showPrestigeConfirm(content, render);
     });
   }
 }
 
 /** Диалог подтверждения престижа: явное согласие на сброс. */
-function showPrestigeConfirm(
-  scene: Phaser.Scene,
-  render: () => void,
-  closePanel: () => void
-): void {
+function showPrestigeConfirm(content: Phaser.GameObjects.Container, render: () => void): void {
+  const scene = content.scene;
   const st = loadLabState();
   const nextBonus = prestigeBonus(st.prestigeCount + 1);
   const W = scene.scale.width;
   const H = scene.scale.height;
 
-  const root = scene.add.container(0, 0).setDepth(DEPTH + 10).setScrollFactor(0);
+  // Closing or rebuilding the lab also destroys this dialog and its pending taps.
+  const root = scene.add.container(0, 0).setScrollFactor(0).setName(CONFIRM);
+  content.add(root);
   root.add(
     scene.add.rectangle(W / 2, H / 2, W, H, 0x060a10, 0.8).setInteractive()
   );
@@ -382,7 +422,7 @@ function showPrestigeConfirm(
         cx,
         cy - 30,
         'Уровни лаборатории и весь запас РНК обнулятся. ' +
-          `Бонус престижа станет +${(st.prestigeCount + 1) * 10}% к доходу РНК.`,
+          `Бонус к наградам в РНК вырастет до +${(st.prestigeCount + 1) * 10}%.`,
         {
           fontFamily: FONT,
           fontSize: '12px',
@@ -397,7 +437,7 @@ function showPrestigeConfirm(
 
   const mkBtn = (x: number, labelText: string, danger: boolean, onTap: () => void) => {
     const b = scene.add
-      .rectangle(x, cy + 72, 128, 38, ROLE.surface.panel, PANEL.button)
+      .rectangle(x, cy + 72, 126, 44, ROLE.surface.panel, PANEL.button)
       .setStrokeStyle(BORDER.thin, danger ? 0xff8a8a : ROLE.faction.reward, 0.8)
       .setInteractive({ useHandCursor: true });
     const t = scene.add
@@ -409,7 +449,7 @@ function showPrestigeConfirm(
       })
       .setOrigin(0.5)
       .setResolution(2);
-    b.on('pointerup', () => {
+    bindLabTap(b, () => {
       Sfx.play('click');
       onTap();
     });
@@ -428,7 +468,7 @@ function showPrestigeConfirm(
       count: (res.previousCount ?? 0) + 1,
       bonus: res.newBonus ?? nextBonus,
     });
-    showMetaToast(scene, 'ПРЕСТИЖ', `Бонус +${((res.previousCount ?? 0) + 1) * 10}% к доходу РНК`);
+    showMetaToast(scene, 'ПРЕСТИЖ', `Бонус к наградам в РНК: +${((res.previousCount ?? 0) + 1) * 10}%`);
     render();
   });
 }

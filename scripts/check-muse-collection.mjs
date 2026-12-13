@@ -104,4 +104,19 @@ assert.deepEqual(visits.snapshot().recentVisitDays, ['2026-01-01','2026-01-02'],
 now += 2*86400000;visits.visit();
 assert.equal(visits.snapshot().visitStreak,1,'a missed UTC day breaks current streak');
 assert.deepEqual(visits.snapshot().recentVisitDays, ['2026-01-01','2026-01-02','2026-01-04']);
+
+// History must not report the progress cap as a player's actual total.
+const ledger = memoryStorage();
+const journal = new ClientCollection(ledger);
+journal.observeRun({ id: 'past-cap', kills: 111_111, elites: 33, timeMs: 36_001_210, noDamageMs: 130_000 });
+const bytes = ledger.getItem(COLLECTION_KEY);
+const copy = journal.history;
+assert.equal(copy?.elites, 33, 'history shows observed totals, not threshold=25');
+assert.equal(copy.noDamageMs, 130_000);
+assert.equal(copy.survivalMs, 36_001_210);
+copy.elites = 777;
+assert.equal(journal.history.elites, 33, 'escaped history cannot mutate stored counters');
+assert.equal(ledger.getItem(COLLECTION_KEY), bytes);
+assert.equal(new ClientCollection(ledger).history.elites, 33);
+
 console.log('muse collection contract: OK');

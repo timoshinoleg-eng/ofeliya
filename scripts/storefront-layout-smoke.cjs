@@ -1003,7 +1003,7 @@ async function checkScroll(page, label, failures) {
         const g2 = await extractGeometry(page);
         const ov = g2.overlay ?? [];
         const title = ov.find((t) => t.text === 'Сезонный пропуск — 30 дней');
-        const sub = ov.find((t) => t.text === 'Выдано. Приятной мутации!');
+        const sub = ov.find((t) => t.text === 'Покупка получена!');
         if (!title || !sub) {
           failures.push(`${label}: оверлей успеха без заголовка/подзаголовка (${JSON.stringify(ov.map((t) => t.text))})`);
         } else {

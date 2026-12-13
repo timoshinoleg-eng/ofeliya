@@ -73,9 +73,11 @@ export class HostCellSystem {
   private readonly onInteraction?: (event: HostCellInteractionEvent) => void;
   private readonly onCellSpawn?: (slotIndex: number) => void;
   private readonly cells: HostCellSlot[] = [];
+  private readonly guides: Phaser.GameObjects.Graphics;
   private spawnAcc = 0;
   private firstSpawned = false;
   private nextInteractionId = 0;
+  private readonly objectiveIds = new Set<number>();
   constructor(
     scene: Phaser.Scene,
     player: Player,
@@ -100,6 +102,8 @@ export class HostCellSystem {
     this.gameplayRandom = gameplayRandom;
     this.onInteraction = onInteraction;
     this.onCellSpawn = onCellSpawn;
+    // One reused layer below enemy telegraphs (8) and their close-range echoes (11.5).
+    this.guides = scene.add.graphics().setDepth(7.75);
 
     for (let i = 0; i < 6; i++) {
       const image = scene.add
@@ -144,6 +148,7 @@ export class HostCellSystem {
       this.spawnNearPlayer();
     }
 
+    this.guides.clear();
     const tuning = this.tuningFn();
     for (const cell of this.cells) {
       if (!cell.active) continue;
@@ -202,25 +207,20 @@ export class HostCellSystem {
 
       cell.ring.clear();
 
-      // Host cells are the signature objective, so they keep a persistent membrane locator even
-      // before infection starts. This must survive a 200-enemy screen without becoming HUD-like.
-      const locatorRadius = 47 + Math.sin(time * 0.0035 + cell.phase) * 1.2;
-      cell.ring.lineStyle(1.8, COLORS.green, 0.34 + infected * 0.18);
-      cell.ring.strokeCircle(cell.image.x, cell.image.y, locatorRadius);
-      cell.ring.lineStyle(1, COLORS.white, 0.18 + infected * 0.12);
-      cell.ring.strokeCircle(cell.image.x, cell.image.y, locatorRadius - 3);
-
-      for (let i = 0; i < 4; i++) {
-        const a = cell.phase * 0.2 + (i / 4) * Math.PI * 2;
-        const x0 = cell.image.x + Math.cos(a) * (locatorRadius + 1);
-        const y0 = cell.image.y + Math.sin(a) * (locatorRadius + 1);
-        const x1 = cell.image.x + Math.cos(a) * (locatorRadius + 7);
-        const y1 = cell.image.y + Math.sin(a) * (locatorRadius + 7);
-        cell.ring.lineStyle(2, COLORS.green, 0.42 + infected * 0.28);
-        cell.ring.beginPath();
-        cell.ring.moveTo(x0, y0);
-        cell.ring.lineTo(x1, y1);
-        cell.ring.strokePath();
+      // Open corners guide the eye to a host. Rings and spokes remain the
+      // danger language; the real interaction boundary and progress stay above.
+      if (infected < 1) {
+        const x = cell.image.x, y = cell.image.y;
+        this.guides.lineStyle(2.5, 0x83f2c5, 0.96);
+        for (let i = 0; i < 4; i++) {
+          const dx = i & 1 ? 1 : -1, dy = i & 2 ? 1 : -1;
+          this.guides.beginPath();
+          this.guides.moveTo(x + dx * 25, y + dy * 43);
+          this.guides.lineTo(x + dx * 33, y + dy * 43);
+          this.guides.lineTo(x + dx * 43, y + dy * 33);
+          this.guides.lineTo(x + dx * 43, y + dy * 25);
+          this.guides.strokePath();
+        }
       }
 
       const ringColor = infected > 0.66 ? COLORS.green : COLORS.magenta;
@@ -340,7 +340,23 @@ export class HostCellSystem {
     return hasNearby();
   }
 
+  /** Opt-in only, before any ordinary host is spawned in a short mission.
+   * Reserve the interaction identity, never the reusable slot index. */
+  reserveObjectiveCell(point: { x: number; y: number }): number {
+    const slot = this.cells.find(cell => !cell.active);
+    if (!slot) throw new Error('No free host cell for mission objective');
+    this.activateAt(slot, point.x, point.y);
+    this.objectiveIds.add(slot.interactionId);
+    return slot.interactionId;
+  }
+
+  releaseObjectiveCells(): void {
+    this.objectiveIds.clear();
+  }
+
   resetStage(): void {
+    this.guides.clear();
+    this.releaseObjectiveCells();
     this.spawnAcc = 0;
     this.firstSpawned = false;
     for (const cell of this.cells) {
@@ -360,6 +376,8 @@ export class HostCellSystem {
   }
 
   destroy(): void {
+    this.guides.destroy();
+    this.releaseObjectiveCells();
     for (const cell of this.cells) {
       cell.image.destroy();
       cell.infectionOverlay.destroy();
@@ -378,7 +396,7 @@ export class HostCellSystem {
       const recycleDistance = Math.max(520, Math.max(cam.width, cam.height) * 1.15);
       const recycleIndex = selectHostCellRecycleIndex(
         this.cells.map((cell) => ({
-          active: cell.active,
+          active: cell.active && !this.objectiveIds.has(cell.interactionId),
           infection: cell.infection,
           x: cell.image.x,
           y: cell.image.y,
@@ -408,6 +426,10 @@ export class HostCellSystem {
     const x = this.player.x + Math.cos(angle) * distance;
     const y = this.player.y + Math.sin(angle) * distance;
 
+    this.activateAt(slot, x, y);
+  }
+
+  private activateAt(slot: HostCellSlot, x: number, y: number): void {
     slot.active = true;
     slot.infection = 0;
     slot.spawnedAt = this.scene.time.now;
@@ -443,6 +465,7 @@ export class HostCellSystem {
     const y = cell.image.y;
     const scale = cell.image.scaleX * artSourceFactor('host-cell-shadow');
     const interactionId = cell.interactionId;
+    this.objectiveIds.delete(interactionId);
     cell.active = false;
     cell.infection = 0;
     cell.spawnedAt = 0;

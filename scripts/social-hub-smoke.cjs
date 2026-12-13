@@ -473,7 +473,7 @@ async function runSkipped(browser) {
   const { ctx, page, requests, errors } = await boot(browser, size, { withIdentity: false });
   await openHub(page);
   const contract = await inspectHub(page, size);
-  if (!contract.texts.some((text) => text.includes('ПОСЛЕ ВХОДА ЧЕРЕЗ MAX ИЛИ Telegram'))) {
+  if (!contract.texts.some((text) => text.includes('ОТКРОЙ ИГРУ В MAX ИЛИ TELEGRAM'))) {
     throw new Error('skipped identity copy missing ' + JSON.stringify(contract.texts));
   }
   const expected = ['/api/season', '/api/top?period=season'].sort();

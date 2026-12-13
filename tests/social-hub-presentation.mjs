@@ -12,8 +12,8 @@ new Function('require', 'module', 'exports', ts.transpileModule(source, {
   : name.endsWith('/UiCopy') ? {
       META_COPY: {
         player: platform => `Игрок (${platform})`,
-        networkError: 'Нет соединения с сервером. Твой прогресс сохраняется.',
-        serverError: 'Сервер не ответил. Твой прогресс сохраняется.',
+        networkError: 'Нет соединения с сервером. Попробуй ещё раз.',
+        serverError: 'Сервер не ответил. Попробуй ещё раз.',
         friendsEmpty: 'Здесь появятся результаты друзей, которые играют в OFELIYA.',
         inviteFriends: 'ПРИГЛАСИТЬ ДРУЗЕЙ',
         retry: 'ПОВТОРИТЬ',
@@ -89,8 +89,8 @@ assert.ok(
   'errors state what happened'
 );
 assert.ok(
-  hub.rows.filter(row => /-status$/.test(row.name ?? '')).every(row => /Твой прогресс сохраняется\./.test(row.value)),
-  'the network error says that the progress is preserved'
+  hub.rows.filter(row => /-status$/.test(row.name ?? '')).every(row => !/сохраняется/.test(row.value) && /Попробуй ещё раз\./.test(row.value)),
+  'the network error offers a retry without claiming an unverified save'
 );
 assert.ok(source.includes('META_COPY.retry'), 'the retry action is copy driven');
 assert.ok(source.includes('META_COPY.friendsEmpty'), 'the friends empty state is copy driven');

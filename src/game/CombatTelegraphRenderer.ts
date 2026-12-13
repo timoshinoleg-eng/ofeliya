@@ -28,6 +28,24 @@ function drawSegment(
   graphics.strokePath();
 }
 
+// Phaser WebGL expands each arc into ~100 edges on every draw, even a 4 px dot.
+// Only normal runner/brute windups opt in. With the dangerous pulse (max 1.055×),
+// the largest chord error r*(1-cos(π/n))*scale stays <0.20 logical px.
+// Keeping the segment count a multiple of four preserves all cardinal extents.
+export function drawRoleCircle(
+  g: Phaser.GameObjects.Graphics,
+  x: number, y: number, r: number, fill: boolean, compactWebGL: boolean
+): void {
+  if (!compactWebGL || r > 60) {
+    if (fill) g.fillCircle(x, y, r);
+    else g.strokeCircle(x, y, r);
+    return;
+  }
+  const edges = r <= 5 ? 12 : r <= 21 ? 24 : 40;
+  if (fill) g.fillEllipse(x, y, r * 2, r * 2, edges);
+  else g.strokeEllipse(x, y, r * 2, r * 2, edges);
+}
+
 /**
  * Draws a radial warning whose severity is readable from geometry:
  * normal = one ring, dangerous = double ring + 4 ticks, critical = triple ring + 8 ticks.
@@ -37,25 +55,26 @@ export function drawRadialCombatTelegraph(
   radius: number,
   level: CombatTelegraphLevel,
   color: number,
-  fillAlpha = 0
+  fillAlpha = 0,
+  compactWebGL = false
 ): void {
   const r = Math.max(8, radius);
   const pattern = COMBAT_TELEGRAPH_PATTERNS[level];
 
   graphics.lineStyle(pattern.underlayWidth, DARK_UNDERLAY, 0.58);
-  graphics.strokeCircle(0, 0, r);
+  drawRoleCircle(graphics, 0, 0, r, false, compactWebGL);
   graphics.lineStyle(pattern.lineWidth, color, 0.96);
-  graphics.strokeCircle(0, 0, r);
+  drawRoleCircle(graphics, 0, 0, r, false, compactWebGL);
 
   for (let ring = 1; ring < pattern.ringCount; ring++) {
     const ratio = combatTelegraphRingRatio(level, ring);
     graphics.lineStyle(Math.max(1.2, pattern.lineWidth - ring * 0.8), ring % 2 ? WHITE : color, 0.58);
-    graphics.strokeCircle(0, 0, r * ratio);
+    drawRoleCircle(graphics, 0, 0, r * ratio, false, compactWebGL);
   }
 
   if (fillAlpha > 0) {
     graphics.fillStyle(color, Math.min(0.12, Math.max(0, fillAlpha)));
-    graphics.fillCircle(0, 0, r);
+    drawRoleCircle(graphics, 0, 0, r, true, compactWebGL);
   }
 
   if (pattern.tickCount <= 0) return;
@@ -83,7 +102,8 @@ export function drawDirectionalCombatTelegraph(
   start: number,
   end: number,
   level: CombatTelegraphLevel,
-  color: number
+  color: number,
+  compactWebGL = false
 ): void {
   const dir = unit(dirX, dirY);
   const perp = { x: -dir.y, y: dir.x };
@@ -140,6 +160,6 @@ export function drawDirectionalCombatTelegraph(
   }
 
   graphics.fillStyle(WHITE, 0.9);
-  graphics.fillCircle(dir.x * laneEnd, dir.y * laneEnd, level === 'critical' ? 5 : 4);
+  drawRoleCircle(graphics, dir.x * laneEnd, dir.y * laneEnd, level === 'critical' ? 5 : 4, true, compactWebGL);
 }
 

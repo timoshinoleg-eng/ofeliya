@@ -4,9 +4,22 @@ This file records provenance that is verifiable from the repository and upstream
 It is intentionally conservative: no per-file upstream identity is invented when the historical
 import did not record it.
 
+## Membrane · original OFELIYA score and effects (13 December 2026)
+
+- Two original loops: `public/audio/music/membrane.mp3` (menu), `flow.mp3` (short missions).
+- Five original effects: `public/audio/sfx/pickup.mp3`, `levelup.mp3`, `exit.mp3`,
+  `victory.mp3`, `gameover.mp3`. Two pitch variants derived from the RNA pickup:
+  `pickup2.mp3`, `pickup3.mp3`. These replace earlier pickup effects.
+- Project-directed, algorithmically composed and synthesized from oscillators and
+  filtered noise for OFELIYA. No third-party recordings, loops, melodies, sound banks
+  or voices; no external audio service. Project-original, not imported CC0 material.
+- Source: OFELIYA-Membrane-Masters.zip, PCM 48 kHz / 24-bit masters 01–07.
+  SHA-256 `0d9508bd9d813fd079e00ea2a247cf1a16a383204023b96ac5cc7dd55fecd345`.
+  Encoded file hashes: `public/audio/audio-manifest.json`.
+
 ## Kenney sound effects
 
-Files: `public/audio/sfx/*.ogg` (11 files).
+Files: `public/audio/sfx/*.ogg` (7 remaining files).
 
 - Source family: Kenney audio assets.
 - License recorded at import: Creative Commons Zero (CC0 / public domain dedication).
@@ -49,8 +62,6 @@ moderation; otherwise preserve the repository import commit and binary hashes as
 
 Files:
 
-- `public/audio/sfx/pickup2.mp3`
-- `public/audio/sfx/pickup3.mp3`
 - `public/audio/sfx/infect.mp3`
 - `public/audio/sfx/lysis.mp3`
 - `public/audio/sfx/bossphase.mp3`
@@ -94,7 +105,7 @@ No donor source file was copied into this repository, so no donor copyright noti
 here. If any donor code is ever imported verbatim, its MIT notice must be added to this file in the
 same change.
 
-**No new audio binaries were added.** OFELIYA's existing CC0 SFX and OpenGameArt beds are reused
+**No new binaries were imported for the adaptive foundation.** OFELIYA's existing CC0 SFX and OpenGameArt beds are reused
 unchanged, and TheLastLight's music (`Suno`-generated, explicitly excluded from its MIT grant) is
 **not** used anywhere in this project.
 

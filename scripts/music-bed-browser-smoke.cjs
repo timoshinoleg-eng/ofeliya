@@ -12,6 +12,7 @@ const TRACKS = [
   'audio/music/loop4.mp3',
   'audio/music/loop5.mp3',
   'audio/music/loop6.mp3',
+  'audio/music/flow.mp3', 'audio/music/membrane.mp3',
 ];
 
 (async () => {

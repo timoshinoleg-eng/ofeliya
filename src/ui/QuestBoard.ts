@@ -116,7 +116,7 @@ export class QuestBoard {
         VISUAL_TEXT.host
       );
 
-      const dock = createMetaDock(scene, this.root, {
+      createMetaDock(scene, this.root, {
         x: W / 2,
         y: frame.dockTop,
         width: w - MODAL.padX * 2,
@@ -128,7 +128,6 @@ export class QuestBoard {
           this.navigate(target);
         },
       });
-      dock.setActive('tasks');
 
       const rowTop = frame.bodyTop + 34;
       // Монетизация v3: секция сезона резервирует место ДО расчёта высоты
@@ -251,8 +250,8 @@ export class QuestBoard {
               typeof res.grantedRna === 'number'
                 ? `+${res.grantedRna} РНК`
                 : typeof res.grantedBoosterDays === 'number'
-                  ? `Бустер ×2 на ${res.grantedBoosterDays} дн.`
-                  : 'Новый скин';
+                  ? `РНК ×2 на ${res.grantedBoosterDays} дн.`
+                  : 'Новый облик';
             // CR4: тост — поверх доски (root depth 70 + дим), иначе
             // подтверждение «+N РНК» не видно. Default 62 — под доской.
             showMetaToast(scene, p.def.title, sub, 'СЕЗОННАЯ МИССИЯ', 71);

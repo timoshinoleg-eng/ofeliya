@@ -12,15 +12,15 @@ export interface ControlModeCopy {
 export const CONTROL_MODE_COPY: Record<ControlMode, ControlModeCopy> = {
   'one-hand': {
     label: 'ОДНА РУКА',
-    description: 'текущее управление · касание в любом месте · автоатака',
+    description: 'Веди пальцем по экрану · автоатака',
   },
   'two-hand': {
     label: 'ДВЕ РУКИ · ПРИЦЕЛ',
-    description: 'слева движение · справа приоритет атаки · автоатака',
+    description: 'Слева движение, справа прицел · автоатака',
   },
   'dual-move': {
     label: 'ДВЕ РУКИ · ДВИЖЕНИЕ',
-    description: 'оба стика двигают · автоатака',
+    description: 'Двигайся любым стиком · автоатака',
   },
 };
 
@@ -37,11 +37,11 @@ export const CONTROL_MODE_COPY_COMPACT: Record<ControlMode, ControlModeCopy> = {
   },
   'two-hand': {
     label: 'ДВЕ РУКИ',
-    description: 'ПРИЦЕЛ · справа атака',
+    description: 'Справа прицел',
   },
   'dual-move': {
     label: 'ДВА СТИКА',
-    description: 'оба стика · автоатака',
+    description: 'Любой стик · автоатака',
   },
 };
 

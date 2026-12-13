@@ -39,6 +39,7 @@ export const ZZFX_PRESETS: Record<SfxName, readonly ZzfxTone[]> = {
   pickup: [t(620, 980, 0.075, 'sine', 0.05)],
   pickup2: [t(720, 1180, 0.07, 'sine', 0.05)],
   pickup3: [t(540, 880, 0.08, 'triangle', 0.05)],
+  exit: [t(440, 880, 0.26, 'sine', 0.05)],
   levelup: [
     t(420, 540, 0.09, 'sine', 0.055),
     t(610, 760, 0.11, 'sine', 0.055, 0.08),

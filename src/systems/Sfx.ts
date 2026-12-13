@@ -1,5 +1,5 @@
-// Audio: CC0 samples/music plus a lightweight procedural biological ambience layer.
-// SFX — Kenney CC0. Music — OpenGameArt CC0 Music. Binary assets stay outside the JS bundle.
+// Original Membrane music/effects, legacy licensed assets and procedural ambience.
+// Provenance in THIRD_PARTY_NOTICES.md. Binary assets stay outside the JS bundle.
 //
 // This module owns the single game AudioContext and every long-lived audio node. The adaptive
 // audio foundation (`AdaptiveAudioDirector`) is a decision layer only: it drives this module
@@ -26,12 +26,13 @@ import { buildZzfxSamples, ZZFX_SAMPLE_RATE } from './ZzfxSynth';
 export type SfxName =
   | 'shoot' | 'hit' | 'pickup' | 'pickup2' | 'pickup3' | 'levelup' | 'hurt' | 'click'
   | 'nova' | 'elite' | 'boss' | 'bossphase' | 'gameover' | 'victory'
-  | 'infect' | 'lysis' | 'kill';
+  | 'infect' | 'lysis' | 'kill' | 'exit';
 
 const THROTTLE_MS: Partial<Record<SfxName, number>> = {
   shoot: 70, hit: 55, pickup: 45, pickup2: 45, pickup3: 45, infect: 140, lysis: 200,
   kill: 70,
 };
+const UNLOCK_EVENTS = ['pointerdown','touchend','keydown'];
 const BASE: string = import.meta.env.BASE_URL || './';
 
 function audioAssetUrl(file: string): string {
@@ -46,32 +47,36 @@ function audioAssetUrl(file: string): string {
  * check-audio-assets only scans audio/... path references, so a
  * procedural-only name does not disturb the manifest 1:1 contract.
  */
-const MANIFEST: Partial<Record<SfxName, { file: string }>> = {
-  shoot: { file: 'audio/sfx/shoot.ogg' },
-  hit: { file: 'audio/sfx/hit.ogg' },
-  pickup: { file: 'audio/sfx/pickup.ogg' },
-  pickup2: { file: 'audio/sfx/pickup2.mp3' },
-  pickup3: { file: 'audio/sfx/pickup3.mp3' },
-  levelup: { file: 'audio/sfx/levelup.ogg' },
-  hurt: { file: 'audio/sfx/hurt.ogg' },
-  click: { file: 'audio/sfx/click.ogg' },
-  nova: { file: 'audio/sfx/nova.ogg' },
-  elite: { file: 'audio/sfx/elite.ogg' },
-  boss: { file: 'audio/sfx/boss.ogg' },
-  bossphase: { file: 'audio/sfx/bossphase.mp3' },
-  gameover: { file: 'audio/sfx/gameover.ogg' },
-  victory: { file: 'audio/sfx/victory.ogg' },
-  infect: { file: 'audio/sfx/infect.mp3' },
-  lysis: { file: 'audio/sfx/lysis.mp3' },
+const MANIFEST: Partial<Record<SfxName, string>> = {
+  shoot: 'audio/sfx/shoot.ogg',
+  hit: 'audio/sfx/hit.ogg',
+  pickup: 'audio/sfx/pickup.mp3',
+  pickup2: 'audio/sfx/pickup2.mp3',
+  pickup3: 'audio/sfx/pickup3.mp3',
+  levelup: 'audio/sfx/levelup.mp3',
+  exit: 'audio/sfx/exit.mp3',
+  hurt: 'audio/sfx/hurt.ogg',
+  click: 'audio/sfx/click.ogg',
+  nova: 'audio/sfx/nova.ogg',
+  elite: 'audio/sfx/elite.ogg',
+  boss: 'audio/sfx/boss.ogg',
+  bossphase: 'audio/sfx/bossphase.mp3',
+  gameover: 'audio/sfx/gameover.mp3',
+  victory: 'audio/sfx/victory.mp3',
+  infect: 'audio/sfx/infect.mp3',
+  lysis: 'audio/sfx/lysis.mp3',
 };
 const PICKUP_VARIANTS: readonly SfxName[] = ['pickup', 'pickup2', 'pickup3'];
 const MUSIC_TRACKS = [
   'audio/music/loop0.ogg', 'audio/music/loop1.ogg', 'audio/music/loop2.ogg',
   'audio/music/loop3.mp3', 'audio/music/loop4.mp3', 'audio/music/loop5.mp3', 'audio/music/loop6.mp3',
+  'audio/music/flow.mp3', 'audio/music/membrane.mp3',
 ];
 
 /** Licensed bed count, consumed by the adaptive director for deterministic bed selection. */
 export const MUSIC_TRACK_COUNT = MUSIC_TRACKS.length;
+// The first seven remain the campaign pool and the sole cross-codec fallback set.
+export const MISSION_BED = 7, MENU_BED = 8;
 
 const MUSIC_TENSION_MIN_HZ = 2_500;
 const MUSIC_TENSION_MAX_HZ = 14_000;
@@ -104,8 +109,11 @@ class SfxImpl {
   private musicAbort: AbortController | null = null;
   private musicRequestId = 0;
   private musicWanted = false;
-  /** Retained even before context creation; hidden pages must never be gesture-resumed. */
-  private suspended = typeof document !== 'undefined' && document.hidden === true;
+  // Explicit lifecycle holds only. isSuspended also checks document.hidden live:
+  // an app loaded in the background may become visible before the director binds.
+  private suspended = false;
+  private accentUntil = 0;
+  private primed = false;
   /** Deduplicates WebAudio resume attempts across SFX/music during WebView lifecycle changes. */
   private audioResume: Promise<boolean> | null = null;
   /** One-shot user-gesture retry used when MAX/Android suspends WebAudio around video playback. */
@@ -136,6 +144,7 @@ class SfxImpl {
     this.musicUserVol = Math.max(0, Math.min(1, Number.isFinite(volume01) ? volume01 : 1));
     SaveSystem.update({ musicVolume: this.musicUserVol });
     if (this.musicUserGain) this.musicUserGain.gain.value = perceptualVolumeGain(this.musicUserVol);
+    if (this.musicUserVol && this.musicWanted) this.startMusic();
     return this.musicUserVol;
   }
 
@@ -417,22 +426,18 @@ class SfxImpl {
       });
     };
     this.musicUnlockHandler = retry;
-    window.addEventListener('pointerdown', retry, true);
-    window.addEventListener('touchend', retry, true);
-    window.addEventListener('keydown', retry, true);
+    for (const event of UNLOCK_EVENTS) window.addEventListener(event, retry, true);
   }
 
   private disarmMusicUnlockRetry(): void {
     const retry = this.musicUnlockHandler;
     if (!retry || typeof window === 'undefined') return;
-    window.removeEventListener('pointerdown', retry, true);
-    window.removeEventListener('touchend', retry, true);
-    window.removeEventListener('keydown', retry, true);
+    for (const event of UNLOCK_EVENTS) window.removeEventListener(event, retry, true);
     this.musicUnlockHandler = null;
   }
 
   private ensureBioAmbience(): void {
-    if (this.bioOsc || this.muted || !this.musicWanted || this.isSuspended()) return;
+    if (this.bioOsc || this.muted || !this.musicUserVol || !this.musicWanted || this.isSuspended()) return;
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
     try {
@@ -473,7 +478,7 @@ class SfxImpl {
     // preset below plays and no fetch is attempted, so kills never spam 404s.
     const entry = MANIFEST[name];
     if (!entry) return Promise.resolve(null);
-    const p = fetch(audioAssetUrl(entry.file))
+    const p = fetch(audioAssetUrl(entry))
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((ab) => ctx.decodeAudioData(ab))
       .then((buf) => {
@@ -483,7 +488,8 @@ class SfxImpl {
       })
       .catch(() => null);
     this.loading[name] = p;
-    void p.then(() => { if (this.loading[name] === p) delete this.loading[name]; });
+    // A failed sample stays on the synth for this run, not a new download per hit.
+    void p.then(buf => { if (buf && this.loading[name] === p) delete this.loading[name]; });
     return p;
   }
 
@@ -513,33 +519,46 @@ class SfxImpl {
    * Multi-tone names schedule each tone at its preset delay on the shared
    * clock — ZzFX's own `delay` parameter is an echo, never a start offset.
    */
-  private fallback(name: SfxName): void {
+  private fallback(name: SfxName, trim: number): void {
     const ctx = this.ensure(); if (!ctx || !this.sfxGain) return;
     if (this.muted || this.isSuspended() || ctx.state !== 'running') return;
     for (const tone of ZZFX_PRESETS[name]) {
       const samples = buildZzfxSamples(tone);
       const buf = ctx.createBuffer(1, samples.length, ZZFX_SAMPLE_RATE);
       buf.getChannelData(0).set(samples);
-      // Samples already carry the preset volume; the bus gain stays at 1.
-      this.playBuf(buf, this.sfxGain, 1, tone.delay);
+      // Preset volume plus the same temporary accent trim as decoded sounds.
+      this.playBuf(buf, this.sfxGain, trim, tone.delay);
     }
   }
 
   play(name: SfxName): void {
-    if (this.muted || this.isSuspended()) return;
+    if (this.muted || !this.sfxUserVol || this.isSuspended()) return;
     const gap = THROTTLE_MS[name];
-    if (gap) { const now = performance.now(); const last = this.lastAt[name] ?? -1e9;
-      if (now - last < gap) return; this.lastAt[name] = now; }
+    const now = performance.now();
+    if (gap) {
+      if (now - (this.lastAt[name] ?? -1e9) < gap) return;
+      this.lastAt[name] = now;
+    }
+    // Make room for danger and cell bursts without dropping hits or ducking
+    // the whole bus (which would also lower the cue and overwrite boss ducks).
+    if (name === 'hurt' || name === 'lysis') this.accentUntil = now + 180;
+    const trim = now < this.accentUntil && (name === 'shoot' || name === 'hit') ? 0.4 : 1;
+    // Not on the startup path: wait for the first shot. These cues are often
+    // one-offs, so loading at the event itself only helps the *next* run.
+    if (name === 'shoot' && this.musicWanted && !this.primed) {
+      this.primed = true;
+      for (const cue of ['hurt', 'levelup', 'victory', 'gameover', 'exit', ...PICKUP_VARIANTS] as const) void this.load(cue);
+    }
     const buf = this.buffers[name];
     if (buf && this.ctx && this.sfxGain && this.ctx.state === 'running') {
-      this.playBuf(buf, this.sfxGain, SFX_ROLE_GAINS[name] * (this.bufferTrims[name] ?? 1)); return;
+      this.playBuf(buf, this.sfxGain, trim * SFX_ROLE_GAINS[name] * (this.bufferTrims[name] ?? 1)); return;
     }
     if (!this.loading[name]) void this.load(name);
-    this.fallback(name);
+    this.fallback(name, trim);
   }
 
   /**
-   * RNA pickup round-robin: cycles the licensed pickup and its two generated variants so
+   * RNA pickup round-robin: cycles the original pickup and its two pitched variants so
    * rapid collection never turns into a machine-gun of one identical blip. Cursor-only —
    * audio presentation must not consume gameplay RNG.
    * Family-level throttle: the round-robin cycles pickup/pickup2/pickup3, so the per-name
@@ -644,7 +663,7 @@ class SfxImpl {
 
   startMusic(): void {
     this.musicWanted = true;
-    if (this.muted) return;
+    if (this.muted || !this.musicUserVol) return;
     this.ensureBioAmbience();
     if (this.musicSrc) return;
     if (this.musicBuf) { this.spawnMusic(); return; }
@@ -672,7 +691,8 @@ class SfxImpl {
     for (let offset = 0; offset < MUSIC_TRACK_COUNT; offset += 1) {
       if (controller.signal.aborted || requestId !== this.musicRequestId) return;
       const trackIndex = (preferredBed + offset) % MUSIC_TRACK_COUNT;
-      const track = MUSIC_TRACKS[trackIndex] ?? MUSIC_TRACKS[0];
+      if (offset && trackIndex >= MISSION_BED) continue;
+      const track = MUSIC_TRACKS[trackIndex];
       try {
         const response = await fetch(audioAssetUrl(track), { signal: controller.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -683,14 +703,8 @@ class SfxImpl {
           !this.musicWanted ||
           this.muted
         ) return;
-        if (trackIndex !== preferredBed) {
-          console.warn('[OFELIYA audio] preferred music bed failed; using licensed fallback', {
-            preferredBed,
-            fallbackBed: trackIndex,
-          });
-        }
+        if (trackIndex !== preferredBed) console.warn('Audio fallback', preferredBed, trackIndex);
         this.actualBedIndex = trackIndex;
-        if (this.bedTrim) this.bedTrim.gain.value = MUSIC_BED_TRIMS[trackIndex];
         this.musicBuf = buffer;
         this.lastMusicError = null;
         this.spawnMusic();
@@ -702,10 +716,7 @@ class SfxImpl {
 
     // Diagnostics must not leak arbitrary URL/query/error payloads from the environment.
     this.lastMusicError = 'Unable to decode a licensed music bed';
-    console.warn('[OFELIYA audio] unable to load any licensed music bed', {
-      preferredBed,
-      error: this.lastMusicError,
-    });
+    console.warn(this.lastMusicError, preferredBed);
   }
 
   private spawnMusic(): void {
@@ -737,6 +748,9 @@ class SfxImpl {
 
   stopMusic(): void {
     this.musicWanted = false;
+    this.loading = {};
+    this.primed = false;
+    this.accentUntil = 0;
     this.disarmMusicUnlockRetry();
     this.cancelMusicLoad();
     this.musicBuf = null;

@@ -105,7 +105,7 @@ try {
     assert.ok(selector.valueText && selector.valueText.toLocaleUpperCase('ru-RU').includes('ЛЁГКИЙ'), `${width}: the selector does not show ЛЁГКИЙ (${selector.valueText})`);
     assert.ok(selector.descriptionText, `${width}: the Easy description is missing`);
     assert.equal(selector.steps, '• ◦ ◦', `${width}: the Easy indicator is wrong`);
-    assert.ok(['спокойнее', 'Более спокойный\nрежим для основ'].includes(selector.descriptionText), `${width}: the Easy description is wrong`);
+    assert.ok(['спокойнее', 'Для знакомства\nс игрой'].includes(selector.descriptionText), `${width}: the Easy description is wrong`);
     assert.ok(
       selector.description && selector.description.left >= selector.panel.left - 1 &&
         selector.description.right <= selector.panel.right + 1 &&

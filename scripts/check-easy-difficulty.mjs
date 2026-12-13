@@ -249,7 +249,7 @@ try {
   // training run.
   assertEqual(RESULT_MODE_CHIP.easy, 'ЛЁГКИЙ · Тренировка', 'an Easy run must never claim a ranked place');
   assertEqual(RESULT_MODE_CHIP.ranked, 'СТАНДАРТ · В зачёт рейтинга', 'a fresh Standard run must still claim a ranked place');
-  assertEqual(RESULT_MODE_CHIP.practice, 'Тренировка (продолженный забег)', 'a resumed Standard run must not be ranked');
+  assertEqual(RESULT_MODE_CHIP.practice, 'Тренировка · из сохранения', 'a resumed Standard run must not be ranked');
   assertEqual(RESULT_MODE_CHIP.daily, 'ЗАБЕГ ДНЯ · СТАНДАРТ', 'a Daily Standard run must not be ranked');
   assertEqual(RESULT_MODE_CHIP.duel, 'ДУЭЛЬ · СТАНДАРТ', 'a Duel Standard run must not be ranked');
 
@@ -571,7 +571,7 @@ try {
   // 7. Result label
   // ===========================================================================
   assertEqual(RESULT_MODE_CHIP.easy, 'ЛЁГКИЙ · Тренировка', 'the Easy result chip is wrong');
-  assertEqual(RESULT_MODE_CHIP.practice, 'Тренировка (продолженный забег)', 'the resumed Easy result chip is wrong');
+  assertEqual(RESULT_MODE_CHIP.practice, 'Тренировка · из сохранения', 'the resumed Easy result chip is wrong');
   // Existing chips must not drift.
   assertEqual(RESULT_MODE_CHIP.ranked, 'СТАНДАРТ · В зачёт рейтинга', 'the Standard result chip drifted');
   assertEqual(RESULT_MODE_CHIP.strained, 'НАПРЯЖЕНИЕ · Тренировка', 'the Strained result chip drifted');
@@ -621,7 +621,7 @@ try {
   );
   assertEqual(
     resultModeChip(chipContext({ resumed: true, ranked: false })),
-    'Тренировка (продолженный забег)',
+    'Тренировка · из сохранения',
     'a continued run must be a training run'
   );
   assertEqual(
@@ -653,8 +653,8 @@ try {
     ['duel', { difficultyId: 'strained', platform: 'telegram', ranked: false, duel: true }, 'ДУЭЛЬ · СТАНДАРТ'],
     ['Daily', { difficultyId: 'standard', platform: 'telegram', ranked: false, daily: true }, 'ЗАБЕГ ДНЯ · СТАНДАРТ'],
     ['Daily', { difficultyId: 'strained', platform: 'telegram', ranked: false, daily: true }, 'ЗАБЕГ ДНЯ · СТАНДАРТ'],
-    ['resumed', { difficultyId: 'standard', platform: 'telegram', ranked: false, resumed: true }, 'Тренировка (продолженный забег)'],
-    ['resumed', { difficultyId: 'easy', platform: 'browser', ranked: false, resumed: true }, 'Тренировка (продолженный забег)'],
+    ['resumed', { difficultyId: 'standard', platform: 'telegram', ranked: false, resumed: true }, 'Тренировка · из сохранения'],
+    ['resumed', { difficultyId: 'easy', platform: 'browser', ranked: false, resumed: true }, 'Тренировка · из сохранения'],
   ];
   for (const [run, over, expected] of IDENTITY_MATRIX) {
     assertEqual(

@@ -75,7 +75,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   {
     id: 'survivor_1',
     title: 'Живучий',
-    desc: 'Переживи 3 минуты в одном забеге',
+    desc: 'Продержись 3 минуты за один забег',
     metric: 'q_time',
     target: 180,
     family: 'survival',
@@ -83,7 +83,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   {
     id: 'survivor_2',
     title: 'Неубиваемый',
-    desc: 'Переживи 5 минут в одном забеге',
+    desc: 'Продержись 5 минут за один забег',
     metric: 'q_time',
     target: 300,
     family: 'survival',
@@ -115,7 +115,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   {
     id: 'marathon',
     title: 'Марафонец',
-    desc: 'Заверши 3 забега (суммарно)',
+    desc: 'Заверши 3 забега',
     metric: 'q_runs',
     target: 3,
     family: 'mastery',
@@ -123,7 +123,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   {
     id: 'veteran',
     title: 'Ветеран штамма',
-    desc: 'Заверши 10 забегов (суммарно)',
+    desc: 'Заверши 10 забегов',
     metric: 'q_runs',
     target: 10,
     family: 'mastery',
@@ -147,7 +147,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   {
     id: 'endurance_240',
     title: 'Долгий забег',
-    desc: 'Переживи 4 минуты в одном забеге',
+    desc: 'Продержись 4 минуты за один забег',
     metric: 'q_time',
     target: 240,
     family: 'survival',

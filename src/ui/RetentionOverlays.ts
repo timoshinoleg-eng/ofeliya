@@ -126,10 +126,10 @@ export function showDailyModal(
       .setResolution(2)
   );
   const subtitle = status.claimedToday
-    ? `Стрик: ${status.streak} дн. · награда забрана`
+    ? `Серия: ${status.streak} дн. · награда получена`
     : status.playedToday
-      ? `Стрик: ${status.streak} дн.`
-      : `Стрик: ${status.streak} дн. · сыграй забег дня`;
+      ? `Серия: ${status.streak} дн.`
+      : `Серия: ${status.streak} дн. · сыграй забег дня`;
   add(
     scene.add
       .text(cx, cy - panelH / 2 + 52, subtitle, {
