@@ -1,17 +1,22 @@
 // Real-clock scripted playtest on an isolated local QA build only.
 // EXPECT_SHA=<full sha> MISSION=shield WIDTH=320 UPGRADE=dmg OFELIYA_URL=http://127.0.0.1:5930/ node tests/short-mission-reinforcement-pacing.cjs
 // Reads world coordinates via the QA adapter; uses only menu taps and keyboard
-// input. No seed, health, actor, clock, score, progression or storage overrides.
+// input. MATCHED_SEED opts into a single fixed seed before starting a local QA
+// run. No health, actor, clock, score, progression or storage overrides.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const base = new URL(process.env.OFELIYA_URL || 'http://127.0.0.1:5930/');
 const id = process.env.MISSION || 'shield', skill = process.env.UPGRADE || 'dmg';
+const press = process.env.SHIELD_PRESS === '1';
 const width = Number(process.env.WIDTH || 390), height = width === 320 ? 568 : 844;
+const pairedSeed = process.env.MATCHED_SEED;
+if (pairedSeed !== undefined) assert.match(pairedSeed, /^[a-f0-9]{16}$/);
 const lure = process.env.LURE === '1';
-const tag = [id, skill, width, lure ? 'lure' : 'prior', process.env.SAMPLE || 1].join('-');
+const tag = [id, skill, width, press ? 'press' : lure ? 'lure' : 'prior', process.env.SAMPLE || 1].join('-');
 assert.ok(['127.0.0.1','localhost'].includes(base.hostname));
 assert.ok(/^[a-f0-9]{40}$/.test(process.env.EXPECT_SHA));
 assert.ok(['shield','rna','survive'].includes(id) && ['dmg','speed','hp'].includes(skill));
+assert.ok(!press || (lure && pairedSeed), 'SHIELD_PRESS requires a paired lure trial');
 assert.ok([320,390].includes(width) && (!lure || id === 'shield'));
 assert.ok(/^[a-z0-9-]+$/.test(tag));
 
@@ -41,6 +46,9 @@ async function check(browser) {
       const box = item.getBounds();
       return [box.centerX,box.centerY];
     }, name);
+    if (pairedSeed && name === 'mission-choice-' + skill) {
+      await page.evaluate(seed => window.__game.registry.set('runSeedOverride', seed), pairedSeed);
+    }
     await page.touchscreen.tap(...point);
     await page.waitForTimeout(180);
   }
@@ -68,6 +76,12 @@ async function check(browser) {
   const before = await read();
   assert.equal(before.elapsedMs, 0);
   assert.equal(before.missionId, id);
+  if (pairedSeed) assert.equal(before.seed, pairedSeed);
+  let previous = before;
+  let observedLoss = 0;
+  let lowHpMs = 0;
+  let lowWater = 1;
+  let gapMs = 0;
   const start = Date.now();
   if (id === 'survive') await move(['ArrowRight']);
   else await page.touchscreen.tap(width/2, height*0.74);
@@ -78,8 +92,19 @@ async function check(browser) {
     const phase = s.status !== 'playing' ? s.status : id === 'shield'
       ? s.shieldBroken ? 'broken' : s.target ? 'pursuit' : s.activatedMask ? 'second' : 'first'
       : s.exit ? 'exit' : id === 'rna' ? 'collect' : 'hold';
-    if (lastPhase !== phase || s.elapsedMs >= nextSample || lastBonus !== s.bonus) {
-      console.log(JSON.stringify({stamp,tag,phase,wallMs:Date.now()-start,...s}));
+    // Observe net HP lost between samples, crediting the exact +25 HP starter.
+    // Not a hit counter: healing and damage may share a sampling interval.
+    const netLoss = previous.hp - s.hp + (s.starter[2] - previous.starter[2]);
+    const delta = s.elapsedMs - previous.elapsedMs;
+    assert.ok(delta >= 0);
+    if (previous.hp < previous.starter[2] * 0.25) lowHpMs += delta;
+    gapMs = Math.max(gapMs, delta);
+    lowWater = Math.min(lowWater, Math.max(0, s.hp) / s.starter[2]);
+    observedLoss += Math.max(0, netLoss);
+    previous = s;
+    if (lastPhase !== phase || s.elapsedMs >= nextSample || lastBonus !== s.bonus || (pairedSeed && netLoss > 0)) {
+      const sample = pairedSeed ? {pairedSeed, observedLoss, lowHpMs, lowWater, gapMs} : {};
+      console.log(JSON.stringify({stamp,tag,phase,wallMs:Date.now()-start,...sample,...s}));
       if (s.elapsedMs >= nextSample) nextSample += 15000;
       if (lastPhase !== phase) {
         if (s.status !== 'playing') await page.waitForTimeout(200);
@@ -130,8 +155,11 @@ async function check(browser) {
         for (const x of [-1,0,1]) for (const y of [-1,0,1]) {
           const scale=42/(Math.hypot(x,y)||1), a=x*scale,b=y*scale;
           const target=Math.hypot(s.target.x-a,s.target.y-b);
-          let val=-Math.abs(target-96)*0.72;
+          // Optional sensitivity check: approach the marked target to reduce
+          // interception by nearer enemies at the cost of more contact risk.
+          let val = press ? -Math.abs(target - 50) * 2 : -Math.abs(target - 96) * 0.72;
           for (const e of s.near) {
+            if (press && Math.abs(e.d-s.target.d)<0.001) continue;
             const proj=Math.hypot(e.x-a,e.y-b);
             val-=Math.max(0,83-proj)**2/27 + Math.max(0,54-Math.hypot(e.x-a/2,e.y-b/2))**2/16;
             if (Math.abs(e.d-s.target.d)>0.5) val-=Math.max(0,target-proj)*0.45;
