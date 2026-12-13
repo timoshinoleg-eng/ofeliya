@@ -58,6 +58,7 @@ export class ShortMissionRun {
   private enemies?: Phaser.Physics.Arcade.Group;
   private burstCell?: { x: number; y: number; id: number; radius: number };
   private pendingBurst?: 'hit' | 'miss';
+  private inside = false;
   private message = '';
   private messageUntil = 0;
   rnaGained = 0;
@@ -77,6 +78,10 @@ export class ShortMissionRun {
   private notify(text: string): void {
     this.message = text;
     this.messageUntil = this.state.elapsedMs + 4000;
+  }
+
+  get insideBurstCell(): boolean {
+    return !!this.burstCell && this.inside;
   }
 
   get inLysisWindow(): boolean {
@@ -240,9 +245,13 @@ export class ShortMissionRun {
       if (this.burstCell) {
         const cell = this.burstCell;
         const ready = this.inLysisWindow;
+        const reach = scene.runState.infectionRadius;
+        this.inside = Math.hypot(scene.player.x - cell.x, scene.player.y - cell.y) <= reach;
+        if (ready || this.inside) this.messageUntil = 0;
         this.marker.lineStyle(ready ? 4 : 2, ready ? 0x86ffaa : 0xffdf70, 0.88)
           .strokeCircle(cell.x, cell.y, cell.radius);
-        this.locate(scene, 1, cell, ready ? 'ВОЙДИТЕ' : 'ЛИЗИС', scene.runState.infectionRadius, 0x86ffaa);
+        const cue = this.inside ? (ready ? 'СТОЙТЕ' : 'ВЫЙДИТЕ') : (ready ? 'ВОЙДИТЕ' : 'ЛИЗИС');
+        this.locate(scene, 1, cell, cue, reach, 0x86ffaa);
       }
     }
   }
@@ -264,7 +273,7 @@ export class ShortMissionRun {
     const offscreen = x < left || x > right || y < top || y > bottom;
     const octant = Math.round(Math.atan2(dy, dx) * 4 / Math.PI);
     const arrow = ['→','↘','↓','↙','←','↖','↑','↗'][(octant + 8) % 8];
-    const caption = offscreen ? name + ' ' + arrow : name;
+    const caption = offscreen && !(point === this.burstCell && this.inside) ? name + ' ' + arrow : name;
     this.labels[i].setPosition(labelX, labelY).setText(caption).setVisible(true);
   }
 }

@@ -141,11 +141,18 @@ test('one earned charge: neither stale visits, unrelated bursts, standard damage
   lyse(first.id); tick();
   assert.ok(!t.broken);
   assert.equal(run.inLysisWindow,true);
+  assert.equal(run.notice,'', 'an earlier miss cannot cover a live window');
+  assert.equal(run.insideBurstCell,false);
+  scene.player.x = next.x;
+  scene.player.y = next.y;
+  tick();
+  assert.equal(run.insideBurstCell,true);
   lyse(next.id); t.x+=1; tick();
   assert.equal(run.state.shieldBroken,true);
   assert.equal(t.hp,85);
   assert.equal(run.burstCell,undefined);
   assert.match(run.notice,/щит/i);
+  assert.equal(run.insideBurstCell,false);
   assert.equal(run.state.status,'playing');
   lyse(next.id); tick();
   t.takeDamage(85); tick();

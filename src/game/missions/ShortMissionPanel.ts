@@ -28,6 +28,7 @@ export function missionProgress(run: ShortMissionRun): string {
   if (m.id === 'shield') {
     if (s.activatedMask !== 3) return 'Задержитесь в клетке · ' + (s.activatedMask ? 1 : 0) + '/2';
     if (s.shieldBroken) return 'Добейте отмеченную цель' + feedback;
+    if (run.insideBurstCell) return run.inLysisWindow ? 'Щит в круге · не выходите' : 'Рано! Выйдите и подведите цель';
     return (run.inLysisWindow ? 'Щит в круге · займите клетку' : 'Заманите цель со щитом в круг') + feedback;
   }
   return 'Продержитесь до конца волны';

@@ -308,7 +308,9 @@ async function check(browser, width, height) {
       s.player.body.reset(host.x,host.y);
       m.target.body.reset(host.x + 130, host.y);
     });
-    await phase('Щит в круге');
+    await phase('Щит в круге · не выходите');
+    assert.equal(await page.evaluate(() => window.find('UI','mission-objective').text.includes('Мимо')),false);
+    assert.equal(await page.evaluate(() => window.__game.scene.getScene('Game').shortMission.labels[1].text),'СТОЙТЕ');
     await snap('shield-window');
     await page.waitForFunction(() => {
       const s=window.__game.scene.getScene('Game');
