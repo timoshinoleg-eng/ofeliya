@@ -4,9 +4,9 @@
  * Тост о награде за сезонную миссию должен быть ВИДЕН поверх QuestBoard
  * (root depth 70 + дим): showMetaToast вызывается из claim с depth > 70.
  * Проверяет в headless Chromium (dev-сервер на 127.0.0.1:5173):
- *  - сид сезона: миссия season.runs-10 выполнена (10 забегов, free-трек);
+ *  - фиксированные месяцы UTC: обычная миссия 10 забегов и декабрьская на 25;
  *  - открытие доски заданий, тап «ЗАБРАТЬ»;
- *  - тост '+200 РНК' создан с depth > depth доски (70).
+ *  - точная награда (+200 или +300 РНК) над доской (depth > 70).
  *
  * Запуск: NODE_PATH=<worktree>/node_modules node scripts/questboard-toast-depth-smoke.cjs
  * (dev-сервер должен быть уже поднят: npx vite --port 5173 --strictPort).
@@ -15,11 +15,12 @@ const fs = require('fs');
 const { chromium } = require('playwright-core');
 
 const chrome = [
+  process.env.OFELIYA_CHROME_PATH,
   '/usr/bin/google-chrome',
   '/usr/bin/google-chrome-stable',
   '/usr/bin/chromium',
   chromium.executablePath(),
-].find(fs.existsSync);
+].filter(Boolean).find(fs.existsSync);
 if (!chrome) throw new Error('Chrome not found');
 
 const BASE = process.env.OFELIYA_DEV_URL || 'http://127.0.0.1:5173';
@@ -42,7 +43,7 @@ async function touchAt(ctx, page, point) {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   const failures = [];
-  try {
+  async function checkSeason(seasonId, runs, mission, expected) {
     const ctx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 1,
@@ -52,17 +53,15 @@ async function touchAt(ctx, page, point) {
     await ctx.route('https://st.max.ru/**', (route) =>
       route.fulfill({ status: 200, contentType: 'application/javascript', body: '' })
     );
-    // Сид сезона: текущий месяц UTC, 10 забегов → season.runs-10 выполнена
-    // (free-трек, награда +200 РНК, пропуск не нужен).
-    await ctx.addInitScript(() => {
-      const d = new Date();
-      const seasonId = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    // Pin a real catalog month before boot, not the CI runner's current date.
+    await ctx.addInitScript(({ seasonId, runs }) => {
       localStorage.setItem(
         'ofeliya.season-quests.v1',
-        JSON.stringify({ version: 1, seasonId, progress: { runs: 10 }, claimed: [] })
+        JSON.stringify({ version: 1, seasonId, progress: { runs }, claimed: [] })
       );
-    });
+    }, { seasonId, runs });
     const page = await ctx.newPage();
+    await page.clock.setFixedTime(new Date(`${seasonId}-15T12:00:00Z`));
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
@@ -99,7 +98,7 @@ async function touchAt(ctx, page, point) {
         await touchAt(ctx, page, { x: btn.x, y: btn.y });
         // Тост живёт ~1.4 с — читаем depth сразу после тапа.
         await sleep(150);
-        const toast = await page.evaluate(() => {
+        const toast = await page.evaluate(expected => {
           const menu = window.__game.scene.getScene('Menu');
           const boardDepth = menu.questBoard?.root?.depth ?? null;
           let toastDepth = null;
@@ -107,26 +106,35 @@ async function touchAt(ctx, page, point) {
           for (const o of menu.children.list) {
             if (o?.type !== 'Container') continue;
             const texts = (o.list ?? []).filter((c) => c?.type === 'Text').map((c) => c.text);
-            if (texts.includes('+200 РНК')) {
+            if (texts.includes(expected)) {
               toastDepth = o.depth;
               toastTexts = texts.join(' | ');
             }
           }
-          return { boardDepth, toastDepth, toastTexts };
-        });
+          const state = JSON.parse(localStorage.getItem('ofeliya.season-quests.v1'));
+          return { boardDepth, toastDepth, toastTexts, state };
+        }, expected);
+        if (toast.state?.seasonId !== seasonId || toast.state?.claimed?.length !== 1 ||
+            toast.state.claimed[0] !== mission) {
+          failures.push(`${seasonId}: ожидалась только награда ${mission}`);
+        }
         if (toast.toastDepth == null) {
-          failures.push('тост о награде (+200 РНК) не создан после claim');
-        } else if (!(toast.toastDepth > toast.boardDepth)) {
+          failures.push(`${seasonId}: тост о награде (${expected}) не создан после claim`);
+        } else if (toast.boardDepth !== 70 || !(toast.toastDepth > toast.boardDepth)) {
           failures.push(
-            `тост depth ${toast.toastDepth} <= доски ${toast.boardDepth} — подтверждение награды не видно (${toast.toastTexts})`
+            `${seasonId}: depth доски ${toast.boardDepth}, тоста ${toast.toastDepth}; ожидалось 70 и > 70`
           );
         } else {
-          console.log(`  toast depth ${toast.toastDepth} > board depth ${toast.boardDepth} (${toast.toastTexts})`);
+          console.log(`  ${seasonId}: toast depth ${toast.toastDepth} > board depth ${toast.boardDepth} (${toast.toastTexts})`);
         }
       }
     }
     if (errors.length) failures.push(`page errors: ${errors.join(' | ')}`);
     await ctx.close();
+  }
+  try {
+    await checkSeason('2026-11', 10, 'season.runs-10', '+200 РНК');
+    await checkSeason('2026-12', 25, 'season.runs-25', '+300 РНК');
   } finally {
     await browser.close();
   }

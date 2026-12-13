@@ -19,7 +19,7 @@ function blockFor(shortName) {
 
 assert(upgrades.includes("singularity: 'СИНГУЛЯРНОСТЬ'"), 'singularity must have a distinct player-facing name');
 assert(upgrades.includes("shortName: 'МЕМБРАННЫЙ ИМПУЛЬС'"), 'nova must not reuse lysis terminology');
-assert(upgrades.includes("name: 'Взрыв клетки: +30% урон · +8% радиус'"), 'cytolysis must state what receives the +30%/+8% bonuses');
+assert(upgrades.includes("name: 'Взрыв клетки: урон +30% · радиус +8%'"), 'cytolysis must state what receives the +30%/+8% bonuses');
 assert(upgrades.includes("desc: 'Лизис — разрыв заражённой клетки. Взрыв ранит врагов вокруг неё.'"), 'cytolysis must define lysis in player language');
 
 for (const title of ['РЕЦЕПТОРНЫЙ ЗАХВАТ', 'ЦИТОЛИЗ', 'ВИРУСНАЯ ФАБРИКА']) {

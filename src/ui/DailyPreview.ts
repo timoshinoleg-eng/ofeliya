@@ -6,7 +6,7 @@ export function dailyPreviewTitle(daily: DailySnapshot | null): string {
   // dateKey is the date of the player's latest result, which may be weeks old.
   const dateKey = daily?.challengeDateKey;
   if (typeof dateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-    return 'МУТАТОР УТОЧНИТСЯ ПЕРЕД СТАРТОМ';
+    return 'УСЛОВИЯ ДНЯ ПОЯВЯТСЯ ПЕРЕД СТАРТОМ';
   }
   return dailyMutatorForDate(dateKey).title.replace('МУТАТОР ДНЯ · ', '');
 }

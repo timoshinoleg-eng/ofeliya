@@ -63,7 +63,7 @@ function fixture({ hidden = false, state = 'running', resumeBlocked = false, res
   let now = 1000;
   const fetch = (url, options) => { requests.push({ url, options }); return fetcher ? fetcher(url, options) : Promise.resolve({ ok: true, arrayBuffer: async () => ({ url }) }); };
   const { Sfx } = load('src/systems/Sfx.ts', { window, document, fetch, performance: { now: () => now }, console: { warn: (...a) => warnings.push(a) } });
-  return { Sfx, contexts, listeners, requests, warnings, document, advance: () => { now += 1000; },
+  return { Sfx, contexts, listeners, requests, warnings, document, advance: (ms = 1000) => { now += ms; },
     gesture: () => { for (const fn of [...(listeners.get('pointerdown') ?? [])]) fn(); } };
 }
 const failures = [];
@@ -84,7 +84,7 @@ await test('production normalization math handles silence, invalid peaks and bou
 await test('production gain math composes bed trim and duck with new constants', () => {
   const m = load('src/systems/audioMixMath.ts');
   assert.equal(m.MASTER_GAIN, .8); assert.equal(m.MUSIC_GAIN, .65);
-  assert.deepEqual(m.MUSIC_BED_TRIMS, [1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(m.MUSIC_BED_TRIMS, [1, 1, 1, 1, 1, 1, 1, .54, .53]);
   assert.equal(m.musicGainForDuck(.6), .26); assert.equal(m.musicGainForDuck(1), .02);
   assert.equal(m.musicGainForDuck(NaN), .65);
   assert.equal(m.MASTER_GAIN * m.MUSIC_BED_TRIMS[4] * m.musicGainForDuck(.6), 0.20800000000000002);
@@ -143,7 +143,7 @@ await test('one master compressor and distinct bed trim preserve procedural bus 
 });
 await test('decoded SFX scan once, cache normalization and replace legacy coefficients for every role', async () => {
   const b = buffer(), f = fixture({ decoder: async () => b });
-  const roles = { shoot: .12, hit: .16, pickup: .28, pickup2: .28, pickup3: .28, click: .20, levelup: .50, hurt: .55, nova: .48, elite: .50, boss: .60, bossphase: .62, gameover: .58, victory: .58, infect: .42, lysis: .62 };
+  const roles = { shoot: .12, hit: .16, pickup: .28, pickup2: .28, pickup3: .28, click: .20, levelup: .50, hurt: .55, exit: .44, nova: .48, elite: .50, boss: .60, bossphase: .62, gameover: .58, victory: .58, infect: .42, lysis: .62 };
   for (const [name, role] of Object.entries(roles)) {
     f.Sfx.play(name); await flush(); const scans = b.scans;
     for (let i = 0; i < 2; i++) { f.advance(); f.Sfx.play(name);
@@ -153,7 +153,7 @@ await test('decoded SFX scan once, cache normalization and replace legacy coeffi
     }
     assert.equal(b.scans, scans, 'play must never rescan decoded samples');
   }
-  assert.equal(f.requests.length, 16); assert.equal(b.scans, 32);
+  assert.equal(f.requests.length, 17); assert.equal(b.scans, 34);
   // RNA pickup round-robin cycles the three variants cursor-only, no RNG.
   for (const expected of ['pickup', 'pickup2', 'pickup3', 'pickup']) {
     f.advance(); f.Sfx.playPickupVariant();
@@ -318,6 +318,162 @@ await test('transient tone natural ended cleanup disconnects both nodes and tear
     const gain = tone.connections[0]; tone.onended(); assert(tone.disconnected && gain.disconnected); assert.equal(tone.onended, null);
   }
   f.Sfx.stopMusic(); f.Sfx.stopMusic(); assert.equal(f.Sfx.debugAudioState.playing, false);
+});
+
+// Cold mobile entry: no preload in the menu, no extra notes at decode time.
+await test('first real shot primes mission samples once; the first result plays the actual file', async () => {
+  for (const result of ['victory', 'gameover']) {
+    const f = fixture();
+    f.Sfx.startBed(1); await flush();
+    const paths = () => f.requests.map(r => r.url.split('?')[0].split('/').pop()).sort();
+    assert.deepEqual(paths(), ['loop1.ogg']);
+    const src = () => f.contexts[0].nodes.filter(n => n.kind === 'source');
+    f.Sfx.play('shoot'); await flush();
+    assert.deepEqual(paths(), ['exit.mp3', 'gameover.mp3', 'hurt.ogg', 'levelup.mp3', 'loop1.ogg', 'pickup.mp3', 'pickup2.mp3', 'pickup3.mp3', 'shoot.ogg', 'victory.mp3']);
+    assert.equal(src().length, 2, 'bed and current shot only');
+    f.advance(); f.Sfx.play('shoot'); await flush(); assert.equal(f.requests.length, 10);
+    for (const role of ['hurt', 'levelup', 'exit', 'pickup', 'pickup2', 'pickup3', result]) {
+      const before = src().length;
+      f.Sfx.play(role); await flush();
+      assert.equal(src().length, before + 1, role);
+      assert.equal(src().at(-1).buffer.scans, 2, 'from decoded buffer, not synth');
+    }
+  }
+});
+await test('one accepted mutation has one click owner and two distinct clicks are not throttled', async () => {
+  const scene = readFileSync('src/scenes/UIScene.ts', 'utf8');
+  const game = readFileSync('src/scenes/GameScene.ts', 'utf8');
+  const pick = scene.slice(scene.indexOf('private showLevelUp()'), scene.indexOf('const more = gs.chooseUpgrade(def.id)'));
+  const apply = game.slice(game.indexOf('chooseUpgrade(id: string)'), game.indexOf('if (rewardChoice) this.legendaryRewardPending = false;'));
+  assert(pick.includes('gs.acceptChoiceClick(def.id)') && apply.includes('if (!def) return'));
+  assert.deepEqual([pick,apply].map(text => text.match(/Sfx\.play\('click'\)/g)?.length ?? 0), [0,1]);
+  const f = fixture();
+  f.Sfx.play('click'); await flush(); f.advance();
+  const src = () => f.contexts[0].nodes.filter(n => n.kind === 'source').length;
+  const n = src(); f.Sfx.play('click'); f.advance(3); f.Sfx.play('click');
+  assert.equal(src(), n + 2);
+});
+await test('effects at zero do not start sources, prime samples or block the next audible event', async () => {
+  const f = fixture();
+  f.Sfx.setSfxVolume(0); f.Sfx.startBed(3); await flush();
+  const before = f.contexts[0].nodes.length;
+  for (const name of ['click','shoot','hit','kill','hurt','gameover','victory','levelup','exit','pickup']) f.Sfx.play(name);
+  await flush(); assert.equal(f.requests.length, 1); assert.equal(f.contexts[0].nodes.length, before);
+  f.Sfx.setSfxVolume(1); f.Sfx.play('shoot'); assert(f.contexts[0].nodes.length > before);
+});
+await test('zero music preset does not transfer a bed; turning on resumes the selected bed once', async () => {
+  const f = fixture(); f.Sfx.setMusicVolume(0); f.Sfx.startBed(3); f.Sfx.setRunIntensity(.4); await flush();
+  assert.equal(f.requests.length, 0);
+  f.Sfx.play('click'); await flush();
+  assert.equal(f.requests.length, 1);
+  f.Sfx.setMusicVolume(.75); await flush(); f.Sfx.setMusicVolume(1); await flush();
+  assert.equal(f.Sfx.debugAudioState.actualBedIndex, 3); assert.equal(f.requests.length, 2);
+  assert.equal(f.Sfx.debugAudioState.playing, true);
+});
+await test('page loaded in background then shown before gameplay must not retain a hidden latch', async () => {
+  const f = fixture({ hidden:true });
+  f.Sfx.play('click'); assert.equal(f.requests.length,0);
+  f.document.hidden = false; f.Sfx.startBed(1); await flush();
+  assert.equal(f.Sfx.debugAudioState.playing, true);
+});
+await test('combat accents leave room in shot and hit bursts without dropping any event', async () => {
+  const f = fixture();
+  const last = () => f.contexts[0].nodes.filter(n => n.kind === 'source').at(-1);
+  for (const name of ['shoot','hit','hurt','lysis']) f.Sfx.play(name);
+  await flush(); f.advance();
+  for (const name of ['hurt','lysis']) {
+    f.Sfx.play('shoot'); const normal = last().connections[0].gain.value;
+    f.advance(); f.Sfx.play(name); const accent = last(); f.Sfx.play('shoot');
+    assert.notEqual(last(), accent); assert(last().connections[0].gain.value < normal);
+    f.Sfx.play('hit'); assert(last().connections[0].gain.value < 0.16 * 1.26);
+    f.advance(260); f.Sfx.play('shoot'); assert.equal(last().connections[0].gain.value, normal);
+    f.advance();
+  }
+});
+await test('failed Ogg decoding keeps synth available without a request per projectile; new run retries', async () => {
+  const f = fixture({ decoder: async ab => {
+    if (ab.url.includes('shoot.ogg')) throw Error('unsupported codec');
+    return buffer();
+  }});
+  f.Sfx.startBed(4); await flush();
+  const shots = () => f.requests.filter(r => r.url.includes('shoot.ogg')).length;
+  const sources = () => f.contexts[0].nodes.filter(n => n.kind === 'source').length;
+  const initial = sources();
+  for (let i=0;i<8;i++) { f.Sfx.play('shoot'); await flush(); f.advance(100); }
+  assert.equal(shots(), 1); assert.equal(sources(), initial + 8);
+  f.Sfx.stopMusic(); f.Sfx.startBed(4); f.Sfx.play('shoot'); await flush(); assert.equal(shots(), 2);
+});
+
+
+await test('preparation retries a failed result next run even if the shot itself is cached', async () => {
+  let attempts = 0;
+  const f = fixture({ decoder: async ab => {
+    if (ab.url.includes('victory.mp3') && ++attempts === 1) throw Error('transient');
+    return buffer();
+  }});
+  f.Sfx.startBed(1); f.Sfx.play('shoot'); await flush();
+  assert.equal(attempts, 1);
+  const sources = () => f.contexts[0].nodes.filter(n => n.kind === 'source');
+  const first = sources().length;
+  f.Sfx.play('victory'); await flush();
+  assert.equal(sources().length, first + 4, 'single four-note fallback and no delayed duplicate');
+  f.Sfx.stopMusic(); f.advance();
+  f.Sfx.startBed(1); f.Sfx.play('shoot'); await flush();
+  assert.equal(attempts, 2);
+  const before = sources().length;
+  f.Sfx.play('victory'); await flush(); assert.equal(sources().length, before + 1);
+});
+await test('fallback hit also yields to damage; a fresh run starts at full gain', async () => {
+  const f = fixture({decoder:async () => { throw Error('codec'); }});
+  f.Sfx.play('hurt'); f.Sfx.play('hit'); await flush();
+  const last = () => f.contexts[0].nodes.filter(n => n.kind === 'source').at(-1);
+  assert.equal(last().connections[0].gain.value, .4);
+  f.Sfx.stopMusic(); f.advance(75); f.Sfx.play('hit');
+  assert.equal(last().connections[0].gain.value, 1);
+});
+
+
+await test('menu and mission beds change once, resolve to separate original files and leave headroom', async () => {
+  const f = fixture();
+  const starts = () => f.contexts[0].nodes.filter(n => n.loop && !n.stopped);
+  for (const [i, title, trim] of [[8, 'membrane', .53], [7, 'flow', .54]]) {
+    f.Sfx.startBed(i); await flush();
+    assert.equal(f.requests.at(-1).url, './audio/music/' + title + '.mp3?v=audio-test');
+    f.Sfx.startBed(i); await flush();
+    assert.equal(starts().length, 1);
+    assert.equal(f.Sfx.debugAudioState.gains.bedTrim, trim);
+    f.Sfx.setMuted(true); assert.equal(f.Sfx.debugAudioState.gains.master, 0);
+    f.Sfx.setMuted(false); f.Sfx.setSuspended(true); await flush();
+    assert(!f.Sfx.debugAudioState.playing);
+    f.Sfx.setSuspended(false); await flush(); assert.equal(starts().length, 1);
+    assert.equal(f.Sfx.debugAudioState.gains.bedTrim, trim);
+  }
+  assert.equal(f.requests.length, 2); f.Sfx.stopMusic(); assert.equal(starts().length, 0);
+});
+await test('failure of a new bed uses only legacy fallback, never the other original', async () => {
+  for (const i of [7,8]) {
+    const f = fixture({ decoder: async ab => {
+      if (!ab.url.includes('loop')) throw Error('fail'); return buffer();
+    }});
+    f.Sfx.startBed(i); await flush();
+    assert.equal(f.requests.length, 2); assert.equal(f.Sfx.debugAudioState.actualBedIndex, 0);
+    assert.equal(f.Sfx.debugAudioState.gains.bedTrim, 1);
+  }
+});
+await test('no extra result note, no starvation of existing danger tones', async () => {
+  for (const [name, cue] of [['victory','victory'], ['gameover','defeat']]) {
+    const f = fixture();
+    f.Sfx.startBed(7); f.Sfx.play('shoot'); await flush();
+    const c = f.contexts[0];
+    f.Sfx.duckMusic(.4,1800); f.Sfx.playCue('boss-warning'); f.Sfx.playHeartbeat('telegraph', false);
+    const tones = c.nodes.filter(n => n.kind === 'oscillator' && n.scheduledStop);
+    assert.equal(tones.length, 3);
+    assert.deepEqual(tones.at(-1).frequency.calls, [['set',1180,10],['ramp',1320,10.07]]);
+    const n = c.nodes.filter(s => s.started).length;
+    f.Sfx.playCue(cue); f.Sfx.play(name); await flush();
+    assert.equal(c.nodes.filter(s => s.started).length, n+1);
+    assert.equal(c.nodes.filter(s => s.kind === 'source').at(-1).buffer.scans, 2);
+  }
 });
 if (failures.length) { console.error(`${failures.length} audio mix contract(s) failed`); process.exitCode = 1; }
 else console.log(`audio mix: ${total}/${total} contracts passed (production TS math + WebAudio boundary)`);

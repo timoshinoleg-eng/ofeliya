@@ -90,34 +90,34 @@ try {
 
   // 1. Multiplicative damage, fresh and mid-run (audit's 10 → 12,5 → 15,6
   //    is recomputed here from WEAPON.damage 10 × 1.25, not asserted blind).
-  eq(formatUpgradeEffectSuffix(fresh(), def('dmg')), `${fmt1(10)} → ${fmt1(10 * 1.25)} · → ГИПЕРШИП`, 'dmg fresh');
+  eq(formatUpgradeEffectSuffix(fresh(), def('dmg')), `${fmt1(10)} → ${fmt1(10 * 1.25)} · Путь: ГИПЕРШИП`, 'dmg fresh');
   const dmg2 = fresh();
   applyTimes(dmg2, 'dmg', 2);
   eq(
     formatUpgradeEffectSuffix(dmg2, def('dmg')),
-    `${fmt1(10 * 1.25 ** 2)} → ${fmt1(10 * 1.25 ** 3)} · → ГИПЕРШИП`,
+    `${fmt1(10 * 1.25 ** 2)} → ${fmt1(10 * 1.25 ** 3)} · Путь: ГИПЕРШИП`,
     'dmg at 2 stacks'
   );
 
   // 2. Multiplicative fire rate, shown as shots/sec (1000 / intervalMs).
   eq(
     formatUpgradeEffectSuffix(fresh(), def('rate')),
-    `${fmt2(1000 / 550)} → ${fmt2((1000 / 550) * 1.15)} · → СВЕРХКАПСИД`,
+    `${fmt2(1000 / 550)} → ${fmt2((1000 / 550) * 1.15)} · Путь: СВЕРХКАПСИД`,
     'rate fresh'
   );
 
   // 3. Multiplicative move speed (PLAYER.speed 180 × 1.08).
   eq(
     formatUpgradeEffectSuffix(fresh(), def('speed')),
-    `${fmt1(180)} → ${fmt1(180 * 1.08)} · → СВЕРХКАПСИД`,
+    `${fmt1(180)} → ${fmt1(180 * 1.08)} · Путь: СВЕРХКАПСИД`,
     'speed fresh'
   );
 
   // 4. Additive satellite count, fresh and mid-run.
-  eq(formatUpgradeEffectSuffix(fresh(), def('orbit')), '0 → 1 · → СВЕРХКАПСИД', 'orbit fresh');
+  eq(formatUpgradeEffectSuffix(fresh(), def('orbit')), '0 → 1 · Путь: СВЕРХКАПСИД', 'orbit fresh');
   const orbit2 = fresh();
   applyTimes(orbit2, 'orbit', 2);
-  eq(formatUpgradeEffectSuffix(orbit2, def('orbit')), '2 → 3 · → СВЕРХКАПСИД', 'orbit at 2 stacks');
+  eq(formatUpgradeEffectSuffix(orbit2, def('orbit')), '2 → 3 · Путь: СВЕРХКАПСИД', 'orbit at 2 stacks');
 
   // 5. Additive projectile count, no evolutionHint → no synergy tag.
   eq(formatUpgradeEffectSuffix(fresh(), def('multi')), '1 → 2', 'multi fresh has no tag');
@@ -139,7 +139,7 @@ try {
   // 7. Multiplicative magnet radius with the singularity hint.
   eq(
     formatUpgradeEffectSuffix(fresh(), def('magnet')),
-    `${fmt1(90)} → ${fmt1(90 * 1.35)} · → СИНГУЛЯРНОСТЬ`,
+    `${fmt1(90)} → ${fmt1(90 * 1.35)} · Путь: СИНГУЛЯРНОСТЬ`,
     'magnet fresh'
   );
 
@@ -183,7 +183,23 @@ try {
     );
   }
 
-  console.log('mutation-before-after: OK (13 cards, 12 checks)');
+  // Use actual, not base, piercing. A completed recipe is no longer a future unlock.
+  const prism = fresh();
+  applyTimes(prism, 'dmg', 3);
+  applyTimes(prism, 'pierce', 2);
+  prism.addEvolution('prism');
+  eq(formatUpgradeEffectSuffix(prism, def('pierce')), '3 → 4', 'pierce includes Hyperthorn');
+  eq(prism.bulletPierce, 3, 'preview did not mutate prism');
+  const regen = fresh();
+  regen.stage.hp = 7;
+  applyTimes(regen, 'regen', 2);
+  eq(formatUpgradeEffectSuffix(regen, def('regen')), '1,2 → 1,8', 'regen rate, not HP');
+  applyTimes(regen, 'regen', 1);
+  eq(regen.stage.hp, 7, 'no instant heal');
+  applyTimes(regen, 'hp', 1);
+  eq(regen.stage.hp, 32, 'capsid grants immediate HP');
+
+  console.log('mutation-before-after: OK (13 cards, including evolved pierce and recovery)');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

@@ -73,7 +73,7 @@ function browserDriver() {
       {
         id: 'smoke-zero-point',
         shortName: 'НУЛЕВАЯ ТОЧКА',
-        name: 'Каждые 12 секунд опасная группа стягивается в сингулярность',
+        name: 'Раз в 12 с стягивает врагов на 2,5 с',
         desc: 'Runtime integration smoke',
         max: 1,
         family: 'weapon',
@@ -157,7 +157,7 @@ function browserDriver() {
     contract.graphicsCount < 2 ||
     !contract.texts.includes('ЛЕГЕНДАРНАЯ МУТАЦИЯ') ||
     !contract.texts.includes('НУЛЕВАЯ ТОЧКА') ||
-    !contract.texts.some((text) => text.includes('Каждые 12 секунд'))
+    !contract.texts.includes('Раз в 12 с стягивает врагов на 2,5 с')
   ) {
     throw new Error('Legendary cinematic production-flow contract failed: ' + JSON.stringify(contract));
   }
@@ -170,11 +170,12 @@ function browserDriver() {
   await page.waitForFunction(
     () => {
       const ui = window.__game.scene.getScene('UI');
-      return !ui.modalOpen && !ui.uiBlocked;
+      return !ui.modalOpen && ui.mutationResumeHint && window.__game.scene.isPaused('Game');
     },
     null,
     { timeout: 4_000 }
   );
+  await page.touchscreen.tap(90, 680);
   await page.waitForTimeout(100);
 
   const resumed = await page.evaluate(() => {

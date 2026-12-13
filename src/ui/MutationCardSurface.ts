@@ -18,6 +18,10 @@ export function createMutationCardIcon(scene: Phaser.Scene, def: UpgradeDef, key
   if (def.kind !== 'evolution' && def.kind !== 'legendary' && frame && hasUiIconTexture(scene, frame, variant)) {
     return addUiIcon(scene, x, y, frame, variant).setDisplaySize(compact ? 36 : 41, compact ? 36 : 41);
   }
-  return scene.add.image(x, y, key).setScale(compact ? 0.9 : 1.02)
+  // The deferred illustrations are much larger than their procedural placeholders.
+  // Preserve the aspect ratio and keep both inside the same icon plate.
+  const image = scene.add.image(x, y, key);
+  const maxSide = compact ? 46 : 52;
+  return image.setScale(Math.min(compact ? 0.9 : 1.02, maxSide / Math.max(image.width, image.height)))
     .setTint(def.kind === 'evolution' ? COLORS.gold : def.rarity === 'rare' ? 0xe9dcff : 0xffffff);
 }

@@ -5,7 +5,8 @@ import {
   type UpgradeFamily,
   type UpgradeRarity,
 } from './UpgradeSystem';
-import { fmtInt } from './UiFormat';
+import type { RunResult } from './RunContracts';
+import { fmtInt, NBSP, toTitleCase } from './UiFormat';
 
 /**
  * Player-visible RU copy catalog for interface surfaces that previously carried
@@ -59,7 +60,7 @@ export const BUILD_SUMMARY_LABELS: Record<string, string> = {
   dmg: 'ШИПЫ',
   rate: 'РЕПЛИКАЦИЯ',
   multi: 'КОПИИ',
-  pierce: 'ПРОБИТИЕ',
+  pierce: 'ПРОБИВАНИЕ',
   speed: 'СКОРОСТЬ',
   hp: 'КАПСИД',
   magnet: 'МАГНИТ',
@@ -85,6 +86,25 @@ export function formatBuildSummary(stacks: Record<string, number>): string {
     .slice(0, BUILD_SUMMARY_LIMIT)
     .map(([id, n]) => `${BUILD_SUMMARY_LABELS[id] ?? id.toUpperCase()} ${n}`)
     .join(' · ');
+}
+
+// A stage reset clears ordinary mutations. Never sum their levels across stages,
+// and never count the current stage twice if it was already captured at finish.
+export function formatStagePicks(result: Pick<RunResult, 'stacks' | 'stageBuilds' | 'stageId'>): string {
+  const titles = { bloodstream: 'Кровоток', heart: 'Сердце' };
+  const levels = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  const labels: Record<string, string> = { ...BUILD_SUMMARY_LABELS, regen: 'РЕГЕНЕРАЦИЯ', multi: 'ЗАЛП' };
+  const lines: string[] = [];
+  for (const stage of ['bloodstream', 'heart'] as const) {
+    const stacks = result.stageBuilds?.[stage]?.stacks ?? (result.stageId === stage ? result.stacks : {});
+    const picked = UPGRADES
+      .filter(({ id, max }) => Number.isInteger(stacks[id]) && stacks[id] > 0 && stacks[id] <= max)
+      .sort((a, b) => stacks[b.id] - stacks[a.id])
+      .map(({ id }) => toTitleCase(labels[id]) + NBSP + levels[stacks[id]]);
+    if (Number.isInteger(stacks.heal) && stacks.heal > 0) picked.push(`Лечение${NBSP}×${stacks.heal}`);
+    if (picked.length) lines.push(`${titles[stage]}: ${picked.join(' · ')}`);
+  }
+  return lines.join('\n');
 }
 
 /* ------------------------------------------------------------------------- *
@@ -169,7 +189,7 @@ export const RESULT_COPY = {
   /** Full copy of a legendary mutation in the result. */
   legendary: 'ЛЕГЕНДАРНАЯ МУТАЦИЯ',
   /** Neutral status of a resumed, therefore unranked, run. */
-  resumed: 'Тренировка (продолженный забег)',
+  resumed: 'Тренировка · из сохранения',
   /** Daily board place. */
   dailyRank: (rank: number): string => `★ МЕСТО #${rank} В РЕЙТИНГЕ ДНЯ`,
   /**
@@ -182,9 +202,9 @@ export const RESULT_COPY = {
   dailyStatus: {
     ok: 'Забег дня засчитан',
     rejected: 'Забег дня не засчитан',
-    closed: 'Забег дня уже закрыт',
+    closed: 'Забег дня завершён',
     expired: 'Срок забега дня истёк',
-    denied: 'Нужен запуск через MAX или Telegram',
+    denied: 'Открой игру в MAX или Telegram',
     http: 'Сервер не ответил',
     network: 'Нет соединения',
     unavailable: 'Не удалось определить профиль',
@@ -199,8 +219,8 @@ export const RESULT_COPY = {
    * The player sees a sentence, not the name of the request: the word
    * "synchronization" describes the implementation, not the game.
    */
-  submitting: 'Отправляю результат…',
-  duelSubmitting: 'Отправляю дуэль…',
+  submitting: 'Отправляем результат…',
+  duelSubmitting: 'Отправляем результат дуэли…',
 } as const;
 
 /**
@@ -212,7 +232,7 @@ export const RESULT_COPY = {
  */
 export const RESULT_MODE_CHIP = {
   /** A run continued from a checkpoint. */
-  practice: 'Тренировка (продолженный забег)',
+  practice: 'Тренировка · из сохранения',
   /** A fresh standard run that the server ranked. */
   ranked: 'СТАНДАРТ · В зачёт рейтинга',
   /** A run launched from the daily ticket. */
@@ -316,28 +336,28 @@ export const META_COPY = {
   milestones: 'ВЕХИ',
   lab: 'ЛАБОРАТОРИЯ',
   /** The one explanation a shell list needs. */
-  shellsNote: 'Оболочки меняют только внешний вид — на силу штамма не влияют',
+  shellsNote: 'Оболочки меняют только внешний вид штамма',
   /** Selected shell state. */
-  active: '✓ АКТИВЕН',
+  active: '✓ ВЫБРАНА',
   /** Locked shell state. */
-  locked: 'ЗАКРЫТО',
+  locked: 'ЗАКРЫТА',
   /** Codex mastery section. */
   mastery: 'ПРОХОЖДЕНИЕ РЕЖИМОВ',
   /**
    * Codex header.
    *
-   * The header names the open records and the run count. It never names the
-   * achievement counter: the achievements live in the collection as milestones.
+   * The tally only covers the three synergies and six legendary discoveries.
+   * The campaign run count is in Mastery. Collection goals remain separate.
    */
-  codexSubtitle: (unlocked: number, total: number, runs: number): string =>
-    `Открыто записей: ${unlocked}/${total} · Забегов: ${runs}`,
+  codexSubtitle: (unlocked: number, total: number): string =>
+    `${unlocked}/${total} записей`,
   /** Daily tasks progress line. */
   tasksProgress: (completed: number, total: number, remaining: string): string =>
-    `Выполнено: ${completed} из ${total} · Обновление через ${remaining}`,
+    `Выполнено: ${completed}/${total} · Обновление через ${remaining}`,
   /** Completed task state. */
   taskComplete: '◆ ВЫПОЛНЕНО',
   /** The rest of a daily task. One stays, many are left. */
-  remaining: (count: number): string => (count === 1 ? `остался ${count}` : `осталось ${count}`),
+  remaining: (count: number): string => `осталось: ${count}`,
   /** Empty state of the daily streak. */
   streakEmpty: 'Сыграй забег дня, чтобы начать серию',
   /** The streak of the player, with its unit. */
@@ -350,9 +370,9 @@ export const META_COPY = {
   /** Invite call to action. */
   inviteFriends: 'ПРИГЛАСИТЬ ДРУЗЕЙ',
   /** Network failure of the rating surface. */
-  networkError: 'Нет соединения с сервером. Твой прогресс сохраняется.',
+  networkError: 'Нет соединения с сервером. Попробуй ещё раз.',
   /** Server failure of the rating surface. */
-  serverError: 'Сервер не ответил. Твой прогресс сохраняется.',
+  serverError: 'Сервер не ответил. Попробуй ещё раз.',
   /** Retry call to action. */
   retry: 'ПОВТОРИТЬ',
   /** The daily launch failed and the player may try again. */
@@ -389,7 +409,7 @@ export const META_COPY = {
    * number the collection does not keep.
    */
   milestoneKillsGroup: (totalKills: number): string =>
-    `Уничтожение иммунных клеток (в прогрессе вех: ${fmtInt(totalKills)})`,
+    `Вехи · уничтожено клеток: ${fmtInt(totalKills)}`,
   /** The condition of a shell that is still locked. */
   shellLockedBy: (milestone: string): string => `Чтобы открыть: выполни веху «${milestone}»`,
   /** The condition of a shell that is already open. */
@@ -401,7 +421,7 @@ export const META_COPY = {
    * way into the codex, not a decoration.
    */
   codexEntries: (count: number): string =>
-    `★ Открыто в Кодексе: +${count} ${count === 1 ? 'запись' : count < 5 ? 'записи' : 'записей'}`,
+    `★ Новых записей в Кодексе: ${count}`,
   /** The line of the result screen that names the records of the run. */
   newRecords: (records: string[]): string => `НОВЫЕ РЕКОРДЫ: ${records.join(' · ')}`,
 } as const;
@@ -416,16 +436,15 @@ export const META_COPY = {
 export const CODEX_COPY = {
   /** The number of records the codex counts. */
   recordTotal: 9,
-  /** The explanation under the critical mutations header. */
-  synergySub: 'Открываются при совмещении двух совместимых ветвей в одном забеге',
-  /** The titles of the three locked synergies. */
-  synergyTitles: ['ЗАКРЫТАЯ СИНЕРГИЯ I', 'ЗАКРЫТАЯ СИНЕРГИЯ II', 'ЗАКРЫТАЯ СИНЕРГИЯ III'],
-  /** The recipe of every locked synergy. */
-  synergyRecipes: [
-    'БЕЛКОВЫЕ ШИПЫ III + ПРОНИКНОВЕНИЕ II',
-    'КАПСИДНЫЕ СПУТНИКИ III + ПОДВИЖНОСТЬ/РЕПЛИКАЦИЯ II',
-    'МЕМБРАННЫЙ ИМПУЛЬС III + РНК-АФФИНИТЕТ II',
-  ],
+  synergySub: 'Собери на одном этапе',
+  synergyTitles: ['Синергия I', 'Синергия II', 'Синергия III'],
+  /** First ingredient at level III and any ONE of the others at level II.
+   * Tests exercise each combination against EvolutionSystem.eligible. */
+  synergyRecipes: {
+    prism: ['dmg', 'pierce'],
+    halo: ['orbit', 'speed', 'rate'],
+    singularity: ['nova', 'magnet'],
+  },
   /** The state of a branch that is fully discovered. */
   branchComplete: 'Выполнено',
 } as const;
@@ -441,9 +460,9 @@ export function masteryModeLine(
   clears: number,
   bestTime: string | null
 ): string {
-  if (clears > 0) return `◆ ${name} — пройдено: ${clears} · рекорд: ${bestTime ?? '—'}`;
-  if (bestTime) return `${name} — ещё не пройдена · лучшее время: ${bestTime}`;
-  return `${name} — ещё не пройдена`;
+  if (clears > 0) return `◆ ${name} · побед: ${clears} · рекорд: ${bestTime ?? '—'}`;
+  if (bestTime) return `${name} · без побед · лучшее время: ${bestTime}`;
+  return `${name} · пока без побед`;
 }
 
 /** The bot handle every share text points at. */
@@ -509,7 +528,7 @@ const SHARE_TITLE = 'OFELIYA · Вызов в кровотоке';
 export function buildShareText(input: ShareCopyInput): string {
   const kills = fmtInt(input.kills);
   const infected = fmtInt(input.infected);
-  const stats = `Уничтожено ${kills} иммунных клеток, заражено ${infected}.`;
+  const stats = `Уничтожено клеток: ${kills}. Заражено: ${infected}.`;
   let body: string;
   if (!input.win) {
     // A defeat is a survival that ended, never a "выжил".
@@ -519,16 +538,16 @@ export function buildShareText(input: ShareCopyInput): string {
       `Сможешь дольше? Играй: ${SHARE_BOT_HANDLE}`;
   } else if (input.firstRun) {
     body =
-      '🦠 Я запустил свой первый штамм в OFELIYA. Синтетический вирус против иммунной системы — выживи дольше меня.\n' +
+      '🦠 Победа в OFELIYA с первой попытки! А ты сможешь?\n' +
       `${SHARE_BOT_HANDLE}`;
   } else if (input.legendaryName) {
     body =
-      `🦠 ${input.time} выживания в OFELIYA. ${stats}\n` +
+      `🦠 Победа в OFELIYA за ${input.time}! ${stats}\n` +
       `Легендарная мутация «${input.legendaryName}» открыта.\n` +
       `Повторишь? ${SHARE_BOT_HANDLE}`;
   } else {
     body =
-      `🦠 Мой вирус продержался ${input.time} в OFELIYA — и заразил хозяина.\n` +
+      `🦠 Мой вирус заразил хозяина за ${input.time} в OFELIYA.\n` +
       `${stats}\n` +
       `Сможешь быстрее? Играй: ${SHARE_BOT_HANDLE}`;
   }

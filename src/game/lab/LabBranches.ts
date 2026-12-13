@@ -38,7 +38,7 @@ export const LAB_BRANCHES: readonly LabBranch[] = [
   {
     id: 'metabolism',
     title: 'Метаболизм РНК',
-    description: 'Ферментные каскады выжимают больше РНК из каждой добычи.',
+    description: 'РНК в наградах',
     maxLevel: 20,
     costBase: 100,
     costGrowth: 2.0,
@@ -48,7 +48,7 @@ export const LAB_BRANCHES: readonly LabBranch[] = [
   {
     id: 'chitin',
     title: 'Плотность хитина',
-    description: 'Утолщённая оболочка: больше стартового здоровья.',
+    description: 'Прочность на старте',
     maxLevel: 15,
     costBase: 150,
     costGrowth: 2.2,
@@ -58,7 +58,7 @@ export const LAB_BRANCHES: readonly LabBranch[] = [
   {
     id: 'chemotaxis',
     title: 'Хемотаксис',
-    description: 'Чувствительность к градиентам: шире радиус сбора.',
+    description: 'Притяжение РНК',
     maxLevel: 10,
     costBase: 200,
     costGrowth: 2.5,
@@ -89,11 +89,11 @@ export function effectText(branch: LabBranch, level: number): string {
   const pct = Math.round(branch.effectPerLevel * Math.max(0, Math.floor(level)) * 100);
   switch (branch.effectKind) {
     case 'metaRnaMul':
-      return `+${pct}% к доходу РНК`;
+      return `Бонус: +${pct}%`;
     case 'startHpMul':
-      return `+${pct}% к стартовому HP`;
+      return `Бонус: +${pct}%`;
     case 'magnetMul':
-      return `+${pct}% к радиусу сбора`;
+      return `Радиус: +${pct}%`;
   }
 }
 

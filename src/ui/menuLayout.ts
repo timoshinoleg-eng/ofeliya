@@ -18,7 +18,7 @@
 export const MIN_TOUCH = 44;
 
 export interface MenuLayoutFlags {
-  /** A checkpoint exists: the primary action becomes "resume" and gains a secondary. */
+  /** A checkpoint exists: reserve a second action so resume is always available. */
   hasCheckpoint: boolean;
   /** The player record strip has content. */
   hasRecord: boolean;
@@ -163,10 +163,8 @@ export function computeMenuLayout(
   //     gives up its room;
   //  3. nothing else. A control, the challenge, the record, the navigation and
   //     the legal and audio rows keep their space.
-  // The state in which the brand text has to go is a state the product never
-  // renders — a checkpoint and an incoming challenge never arrive together —
-  // so this is the guarantee of the layout contract, not a change of the
-  // shipped menu.
+  // Compact screens with a checkpoint and a challenge need both Resume
+  // and the challenge CTA, even if that means omitting decorative copy.
   const available = height - padTop - padBottom;
   const fixedOf = (): number =>
     bands.filter((band) => !band.elastic).reduce((sum, band) => sum + band.height, 0);

@@ -59,18 +59,21 @@ export async function checkMuseClient(browser,url) {
    }).map(o=>o.name);
   });
   assert.deepEqual(overlaps,[],'safe-area-reduced viewport keeps skin controls separate from close');
-  await tap('ofeliya-collection-next');
+  await page.mouse.move(155, 230);
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(120);
+  await tap('ofeliya-view-skin.gilded-prime');
   const shellState=await page.evaluate(()=>{
    const board=window.__game.scene.getScene('Menu').children.getByName('ofeliya-collection');
    const all=[];const visit=o=>{all.push(o);(o.list??[]).forEach(visit);};visit(board);
    const texts=all.filter(o=>o.type==='Text').map(o=>o.text);
    return {
-    lastSkin:texts.some(t=>t.includes('Золотой прайм')),
-    locked:texts.some(t=>t.startsWith('ЗАКРЫТО')),
+    lastSkin:texts.includes('Золотой прайм')&&texts.includes('Охотник на элиту')&&texts.includes('0 из 25'),
+    locked:texts.some(t=>t.startsWith('Как открыть')),
     lockedSelect:all.some(o=>o.name==='ofeliya-skin-skin.gilded-prime'&&Boolean(o.input?.enabled)),
    };
   });
-  assert.equal(shellState.lastSkin,true,'pagination keeps last skin reachable');
+  assert.equal(shellState.lastSkin,true,'scrolling keeps last skin reachable');
   assert.equal(shellState.locked,true,'a locked shell states that it is locked');
   assert.equal(shellState.lockedSelect,false,'a locked shell must not offer a select action');
   await tap('ofeliya-collection-lab');
@@ -78,8 +81,8 @@ export async function checkMuseClient(browser,url) {
    const root=window.__game.scene.getScene('Menu').children.getByName('ofeliya-collection');
    const all=[];const visit=o=>{all.push(o);(o.list??[]).forEach(visit);};visit(root);
    const texts=all.filter(o=>o.type==='Text');
-   return texts.find(o=>o.text.startsWith('Исследование клеток')).getBounds().bottom<=texts.find(o=>o.text.startsWith('Открыто вех')).getBounds().y;
-  }),true,'safe-area-reduced lab research and status text do not overlap');
+   return texts.find(o=>o.text.startsWith('Элитных врагов побеждено')).getBounds().bottom<=texts.find(o=>o.text.startsWith('Здесь только')).getBounds().y;
+  }),true,'safe-area-reduced history and status text do not overlap');
   await tap('ofeliya-modal-close-hit');
   const state=await page.evaluate(async()=>{
    const {ClientCollection}=await import('/src/game/collection/ClientCollection.ts');

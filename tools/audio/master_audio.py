@@ -57,12 +57,13 @@ MUSIC_FILES = [
     "music/loop4.mp3",
     "music/loop5.mp3",
     "music/loop6.mp3",
+    "music/flow.mp3", "music/membrane.mp3",
 ]
 
 SFX_FILES = [
-    "sfx/shoot.ogg", "sfx/hit.ogg", "sfx/pickup.ogg", "sfx/pickup2.mp3", "sfx/pickup3.mp3",
-    "sfx/levelup.ogg", "sfx/hurt.ogg", "sfx/click.ogg", "sfx/nova.ogg", "sfx/elite.ogg",
-    "sfx/boss.ogg", "sfx/bossphase.mp3", "sfx/gameover.ogg", "sfx/victory.ogg",
+    "sfx/shoot.ogg", "sfx/hit.ogg", "sfx/pickup.mp3", "sfx/pickup2.mp3", "sfx/pickup3.mp3",
+    "sfx/levelup.mp3", "sfx/exit.mp3", "sfx/hurt.ogg", "sfx/click.ogg", "sfx/nova.ogg", "sfx/elite.ogg",
+    "sfx/boss.ogg", "sfx/bossphase.mp3", "sfx/gameover.mp3", "sfx/victory.mp3",
     "sfx/infect.mp3", "sfx/lysis.mp3",
 ]
 

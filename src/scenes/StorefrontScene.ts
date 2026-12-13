@@ -108,7 +108,7 @@ export function purchaseFailureMessage(result: PurchaseFailure): string {
       // P3-N7: оплата пропуска уже идёт — дождитесь подтверждения.
       return 'Ожидается оплата пропуска';
     default:
-      return `Не удалось: ${result.reason}`;
+      return `Покупка не удалась. Код: ${result.reason}`;
   }
 }
 
@@ -398,9 +398,9 @@ export class StorefrontScene extends Phaser.Scene {
     // врала бы про реальные деньги).
     const modeLabel =
       this.variant === STOREFRONT_MAX
-        ? 'рельс MAX (заглушка)'
+        ? 'Оплата в MAX недоступна'
         : this.variant === STOREFRONT_TELEGRAM
-          ? 'Telegram Stars · оплата звёздами'
+          ? 'Оплата в Telegram Stars'
           : 'тестовый режим · без реальных платежей';
     const mode = this.add
       .text(W / 2, 68, modeLabel, {
@@ -500,7 +500,7 @@ export class StorefrontScene extends Phaser.Scene {
       .rectangle(x, cy, width, panelH, ROLE.surface.panel, PANEL.panel)
       .setStrokeStyle(BORDER.medium, ROLE.surface.stroke, 0.9);
     const title = this.add
-      .text(x, cy - 52, 'Магазин скоро откроется', {
+      .text(x, cy - 52, 'Магазин недоступен', {
         fontFamily: FONT,
         fontSize: '16px',
         fontStyle: 'bold',
@@ -511,7 +511,7 @@ export class StorefrontScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setResolution(2);
     const sub = this.add
-      .text(x, cy + 6, 'Платёжный рельс MAX пока недоступен.\nСледите за новостями штамма.', {
+      .text(x, cy + 6, 'Покупки в MAX пока недоступны.', {
         fontFamily: UI_FONT,
         fontSize: '12px',
         color: VISUAL_TEXT.muted,
@@ -563,7 +563,7 @@ export class StorefrontScene extends Phaser.Scene {
       if (!this.sys.isActive()) return;
       const errors = validateCatalog(products);
       if (errors.length > 0) {
-        this.errorReason = 'каталог не прошёл валидацию';
+        this.errorReason = 'Не удалось проверить данные о товарах';
         this.setState('error');
         return;
       }
@@ -914,8 +914,8 @@ export class StorefrontScene extends Phaser.Scene {
     }
     const parts: string[] = [];
     if (rna > 0) parts.push(`+${rna} РНК`);
-    if (boosterDays > 0) parts.push(`бустер ×2 на ${boosterDays} дн.`);
-    return parts.length > 0 ? `Платный трек: ${parts.join(', ')}` : 'Платный трек сезонных миссий';
+    if (boosterDays > 0) parts.push(`РНК ×2 на ${boosterDays} дн.`);
+    return parts.length > 0 ? `С пропуском: ${parts.join(', ')}` : 'Дополнительные награды за миссии';
   }
 
   /**
@@ -1021,7 +1021,7 @@ export class StorefrontScene extends Phaser.Scene {
       accent: 0xffe066,
       label: `ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ${count > 1 ? ` · ${count}` : ''}`,
       labelColor: '#ffe066',
-      sub: 'Платёж обрабатывается. Товар выдадим автоматически.',
+      sub: 'Платёж обрабатывается. Дождись подтверждения.',
       buttonLabel: 'ПРОВЕРИТЬ',
       onButton: (btnLabel) => {
         if (checking || !this.provider) return;
@@ -1080,7 +1080,7 @@ export class StorefrontScene extends Phaser.Scene {
             showMetaToast(
               this,
               'Приглашение отправлено',
-              'Друг зайдёт в игру по твоей ссылке.',
+              'Друг сможет открыть игру по ссылке.',
               'ПРИГЛАШЕНИЕ'
             );
             return;
@@ -1102,13 +1102,13 @@ export class StorefrontScene extends Phaser.Scene {
               },
               () => {
                 if (this.sys.isActive()) {
-                  showMetaToast(this, 'Шаринг недоступен', 'Скопируй ссылку вручную.', 'ПРИГЛАШЕНИЕ');
+                  showMetaToast(this, 'Не удалось поделиться ссылкой', 'Скопируй ссылку вручную.', 'ПРИГЛАШЕНИЕ');
                 }
               }
             );
             return;
           }
-          showMetaToast(this, 'Шаринг недоступен в этом клиенте', '', 'ПРИГЛАШЕНИЕ');
+          showMetaToast(this, 'Здесь нельзя отправить ссылку', '', 'ПРИГЛАШЕНИЕ');
         });
       },
     });
@@ -1130,10 +1130,10 @@ export class StorefrontScene extends Phaser.Scene {
   ): number {
     const accent = opts.manual ? 0xff9f6a : 0x8fe8ff;
     const subText = opts.manual
-      ? 'Автопроверка исчерпана. Товар не потерян — напишите в поддержку с чеком.'
-      : `Товар ожидает синхронизации${opts.queued > 1 ? ` · ${opts.queued}` : ''}${
+      ? 'Не удалось проверить покупку. Отправь чек в поддержку.'
+      : `Ждём выдачи покупки${opts.queued > 1 ? ` · ${opts.queued}` : ''}${
           opts.title ? `: ${opts.title}` : ''
-        }. Появится автоматически.`;
+        }.`;
     let retrying = false;
     return this.buildInfoBanner(parent, cx, cy, width, {
       accent,
@@ -1177,7 +1177,7 @@ export class StorefrontScene extends Phaser.Scene {
       if (materialized) {
         tg.acknowledgeCharge(targetCharge);
         this.syncPending = null;
-        showMetaToast(this, 'Товар успешно получен', target?.productTitle ?? '');
+        showMetaToast(this, 'Покупка получена', target?.productTitle ?? '');
         const product = target
           ? this.products.find((p) => p.id === target.productId) ?? null
           : null;
@@ -1190,7 +1190,7 @@ export class StorefrontScene extends Phaser.Scene {
       } else {
         if (target) this.syncPending = { ...target, error: r.ok ? 'not-materialized' : r.error };
         this.setState('sync-pending');
-        showMetaToast(this, 'Синхронизация не удалась', 'Проверьте соединение и повторите');
+        showMetaToast(this, 'Не удалось обновить данные', 'Проверь связь и попробуй ещё раз');
         void trackProductEvent('purchase_sync_retry_failed', PlatformBridge, {
           provider: provider.id,
           error: r.ok ? 'not-materialized' : r.error,
@@ -1444,7 +1444,7 @@ export class StorefrontScene extends Phaser.Scene {
     } else if (result.state === 'paid') {
       // Платёж подтверждён сервером, но выдача не удалась (ok=false):
       // товар не потерян — допроверка и повторная выдача в restore().
-      this.errorReason = 'Не удалось выдать товар — проверьте оплату позже';
+      this.errorReason = 'Не удалось получить покупку. Проверь её позже.';
       this.setState('error');
     } else if (result.state === 'pending') {
       // Баннер «Ожидание подтверждения» рисуется в renderList.
@@ -1483,7 +1483,7 @@ export class StorefrontScene extends Phaser.Scene {
     // P1-4: подзаголовок — ниже измеренного заголовка (у пропуска заголовок
     // в две строки, фиксированный y=108 наезжал на вторую строку).
     const sub = this.add
-      .text(0, 78 + label.height + 8, 'Выдано. Приятной мутации!', {
+      .text(0, 78 + label.height + 8, 'Покупка получена!', {
         fontFamily: UI_FONT,
         fontSize: '12px',
         color: VISUAL_TEXT.muted,

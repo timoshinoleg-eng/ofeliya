@@ -120,10 +120,10 @@ try {
   }
 
   // --- effectText ---
-  eq(branches.effectText(metabolism, 0), '+0% к доходу РНК', 'effect 0');
-  eq(branches.effectText(metabolism, 3), '+30% к доходу РНК', 'effect metabolism 3');
-  eq(branches.effectText(chitin, 1), '+8% к стартовому HP', 'effect chitin 1');
-  eq(branches.effectText(chemotaxis, 2), '+24% к радиусу сбора', 'effect chemotaxis 2');
+  eq(branches.effectText(metabolism, 0), 'Бонус: +0%', 'effect 0');
+  eq(branches.effectText(metabolism, 3), 'Бонус: +30%', 'effect metabolism 3');
+  eq(branches.effectText(chitin, 1), 'Бонус: +8%', 'effect chitin 1');
+  eq(branches.effectText(chemotaxis, 2), 'Радиус: +24%', 'effect chemotaxis 2');
 
   // --- formatRna ---
   eq(branches.formatRna(0), '0', 'fmt 0');

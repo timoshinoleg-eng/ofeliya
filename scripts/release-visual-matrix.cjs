@@ -1,3 +1,5 @@
+const assert = require('node:assert/strict');
+const C = require('phaser/src/gameobjects/graphics/Commands');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright-core');
@@ -55,6 +57,60 @@ function imageMetrics(file) {
     meanLuminance: luminanceSum / Math.max(1, pixels),
     edgeEnergy: edgeSum / Math.max(1, edgeSamples),
   };
+}
+
+// The role renderer uses native Canvas arcs but bounded closed polygons on WebGL.
+// Compare the entire draw stream in order. Only the tessellated vertices tolerate
+// floating-point differences between Chromium's trig functions and Node's.
+const commandWords = new Map([
+  [C.BEGIN_PATH, 1], [C.FILL_PATH, 1], [C.STROKE_PATH, 1], [C.ARC, 8],
+  [C.MOVE_TO, 3], [C.LINE_TO, 3], [C.LINE_STYLE, 4], [C.FILL_STYLE, 3],
+]);
+
+function assertRolePath(canvas, webgl, label) {
+  let offset = 0;
+  for (let i = 0; i < canvas.length;) {
+    const op = canvas[i];
+    const words = commandWords.get(op);
+    assert.ok(words && i + words <= canvas.length, `${label}: unexpected Canvas command at ${i}`);
+    if (op === C.ARC && canvas[i + 3] <= 60) {
+      const [, x, y, r, start, end, reverse, overshoot] = canvas.slice(i, i + words);
+      assert.equal(canvas[i - 1], C.BEGIN_PATH, label);
+      assert.ok([C.FILL_PATH, C.STROKE_PATH].includes(canvas[i + words]), label);
+      assert.deepEqual([start, end, reverse, overshoot], [0, 2 * Math.PI, false, 0], label);
+      const n = r <= 5 ? 12 : r <= 21 ? 24 : 40;
+      assert.ok(r > 0 && 1.055 * r * (1 - Math.cos(Math.PI / n)) < 0.2, `${label}: chord error`);
+      for (let j = 0; j <= n; j++) {
+        const angle = 2 * Math.PI * ((j % n) / n);
+        assert.equal(webgl[offset++], j === 0 ? C.MOVE_TO : C.LINE_TO, label);
+        const vx = webgl[offset++], vy = webgl[offset++];
+        assert.ok(Number.isFinite(vx) && Number.isFinite(vy), label);
+        const dx = vx - (x + r * Math.cos(angle));
+        const dy = vy - (y + r * Math.sin(angle));
+        assert.ok(Math.hypot(dx, dy) < 1e-9, `${label}: displaced vertex ${j}/${n} at ${i}`);
+      }
+    } else {
+      for (let j = 0; j < words; j++) assert.equal(webgl[offset++], canvas[i + j], label);
+    }
+    i += words;
+  }
+  assert.equal(offset, webgl.length, `${label}: extra WebGL commands`);
+}
+
+function assertSamePresentation(webgl, canvas, poseKey) {
+  const { roles: glRoles, ...glState } = webgl;
+  const { roles: canvasRoles, ...canvasState } = canvas;
+  assert.ok(JSON.stringify(glState) === JSON.stringify(canvasState), `visual inputs diverged at ${poseKey}`);
+  assert.equal(glRoles.length, canvasRoles.length, poseKey);
+  canvasRoles.forEach(([phase, visible, commands], i) => {
+    const label = `${poseKey} role ${i}`;
+    assert.equal(canvasRoles[i].length, 3, label);
+    assert.equal(glRoles[i].length, 3, label);
+    const [glPhase, glVisible, glCommands] = glRoles[i];
+    assert.equal(glPhase, phase, label);
+    assert.equal(glVisible, visible, label);
+    assertRolePath(commands, glCommands, label);
+  });
 }
 
 function assertVisualParity(results) {
@@ -473,11 +529,8 @@ async function openCase(browser, spec) {
         throw new Error(`gameplay state diverged across renderer/tier at density ${row.density}`);
       }
       const poseKey = `${result.tier}/${row.density}`;
-      const pose = JSON.stringify(row.visualInputs);
-      if (!presentation.has(poseKey)) presentation.set(poseKey, pose);
-      if (presentation.get(poseKey) !== pose) {
-        throw new Error(`visual inputs diverged across renderers at ${poseKey}`);
-      }
+      if (result.renderer === 'webgl') presentation.set(poseKey, row.visualInputs);
+      else assertSamePresentation(presentation.get(poseKey), row.visualInputs, poseKey);
     }
   }
 

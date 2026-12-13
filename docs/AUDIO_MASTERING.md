@@ -9,8 +9,23 @@ runtime mixing needs no per-bed compensation:
 - **Containers:** unchanged per file — `ogg` beds stay Vorbis (gapless `loop=true`), `mp3` beds
   stay MP3 (Safari / iOS WebView `decodeAudioData` has no Ogg-Vorbis)
 
-SFX in `public/audio/sfx/` keep their licensed CC0 sources untouched; runtime playback
-normalizes them via `scanNormalizationTrim` in `src/systems/audioMixMath.ts`.
+SFX in `public/audio/sfx/` include original files and legacy sources listed in
+`THIRD_PARTY_NOTICES.md`. Runtime playback normalizes them via `scanNormalizationTrim`
+in `src/systems/audioMixMath.ts`.
+
+## Membrane (original project material)
+
+The seven legacy campaign beds keep their act pools and are the only fallbacks.
+After a menu gesture, the menu uses `membrane`; short missions use `flow`.
+Both are 24 s stereo MP3s encoded directly from the WAV masters using FFmpeg
+(libmp3lame 128 kbps, 44.1 kHz; input gain +5.9 and +5.7 dB respectively).
+After normalization the presentation trims 0.53 and 0.54 deliberately reserve
+headroom for gameplay. They affect the bed *only*, never the warning layers.
+Five one-shot masters use mono 80 kbps MP3; two RNA pitch alternates are derived
+from the same pickup at input rates 50,855 and 45,306 Hz, then resampled to
+44,100 Hz. Decode and check the joins again on target WebViews before release.
+New asset LUFS: FFmpeg EBU R128, true peak: 4x polyphase; cues shorter than
+400 ms have no integrated reading. Audio stays outside the JS bundle.
 
 ## Pipeline
 

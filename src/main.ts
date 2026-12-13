@@ -480,7 +480,7 @@ function reportBootFailure(): void {
   panel.setAttribute('role', 'alert');
   panel.style.cssText = 'color:#fff4ec;padding:24px;font:16px sans-serif;text-align:center';
   const text = document.createElement('p');
-  text.textContent = 'НЕ УДАЛОСЬ ЗАПУСТИТЬ ИГРУ. ПРОВЕРЬТЕ СОЕДИНЕНИЕ И ПОВТОРИТЕ.';
+  text.textContent = 'ИГРА НЕ ЗАПУСТИЛАСЬ. ПРОВЕРЬ СВЯЗЬ И ПОПРОБУЙ ЕЩЁ РАЗ.';
   const retry = document.createElement('button');
   retry.textContent = 'ПОВТОРИТЬ';
   retry.addEventListener('click', () => window.location.reload());

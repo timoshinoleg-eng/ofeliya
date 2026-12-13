@@ -23,6 +23,11 @@ const { chromium } = require('playwright-core');
     const bg=card?.list.find(o=>o.input?.enabled);const b=bg?.getBounds();return b&&{x:b.centerX,y:b.centerY};
   });
   assert.ok(card,'real mutation touch target');await page.touchscreen.tap(card.x,card.y);
+  await page.waitForFunction(()=>Boolean(window.__game.scene.getScene('UI').mutationResumeHint));
+  await page.waitForTimeout(200);
+  assert.ok(await page.evaluate(before=>window.__game.scene.isPaused('Game')&&
+    window.__game.scene.getScene('Game').runState.run.timeMs===before,state.clock),'card release is not gameplay input');
+  await page.touchscreen.tap(90,620);
   await page.waitForFunction(()=>{const g=window.__game,gs=g.scene.getScene('Game'),ui=g.scene.getScene('UI');return g.scene.isActive('Game')&&!g.scene.isPaused('Game')&&!gs.awaitingChoice&&!ui.modalOpen;});
   await page.waitForFunction(before=>window.__game.scene.getScene('Game').runState.run.timeMs>before+100,state.clock);
   assert.deepEqual(errors,[]);

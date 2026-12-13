@@ -172,7 +172,7 @@ async function bootGame(page) {
     assert.equal(setup.approach.firstMutationPresented, true, 'first-run mutation choice was not presented');
     assert.equal(setup.approach.introHiddenBeforeHostCellTeaching, true, 'Host Cell teaching overlaps the startup intro');
     assert.equal(setup.approach.hintCount, 1, 'first-run approach hint missing');
-    assert.match(setup.approach.hint, /КЛЕТКА ОРГАНИЗМА/);
+    assert.match(setup.approach.hint, /ЗАДЕРЖИСЬ В КЛЕТКЕ/);
     assert.ok(setup.approach.rangeVisible && setup.approach.rangeCommands > 0, 'runtime range boundary is not visible');
     await page.screenshot({ path: path.join(captureDir, 'onboarding-first-host-cell.png') });
 
@@ -658,7 +658,7 @@ async function bootGame(page) {
       ['approach', 'enter'],
       'interrupted Host Cell hint queue was not persisted in order'
     );
-    assert.match(resumeFixture.visibleHint, /КЛЕТКА ОРГАНИЗМА/, 'approach hint was replaced too quickly by enter copy');
+    assert.match(resumeFixture.visibleHint, /ЗАДЕРЖИСЬ В КЛЕТКЕ/, 'approach hint was replaced too quickly by enter copy');
     assert.ok(resumeFixture.pendingUi.some((message) => /ЗАРАЖЕНИЕ НАЧАЛОСЬ/.test(message)), 'enter hint was not queued behind approach');
     const firstHitBeforeResume = resumeEvents.filter((entry) => entry.event === 'first_enemy_hit').length;
     const approachBeforeResume = resumeEvents.filter((entry) => entry.event === 'host_cell_approached').length;
@@ -714,7 +714,7 @@ async function bootGame(page) {
     assert.equal(resumedFirstRun.firstHitRemembered, true, 'first-hit dedupe state was not restored');
     assert.deepEqual(resumedFirstRun.pending, ['approach', 'enter'], 'resume lost the interrupted Host Cell hint queue');
     assert.equal(resumedFirstRun.hintVisible, true, 'resume did not replay the interrupted Host Cell hint');
-    assert.match(resumedFirstRun.visibleHint, /КЛЕТКА ОРГАНИЗМА/, 'resume replayed Host Cell hints out of order');
+    assert.match(resumedFirstRun.visibleHint, /ЗАДЕРЖИСЬ В КЛЕТКЕ/, 'resume replayed Host Cell hints out of order');
     assert.equal(resumeEvents.filter((entry) => entry.event === 'first_enemy_hit').length, firstHitBeforeResume, 'resume duplicated first_enemy_hit telemetry');
     assert.equal(resumeEvents.filter((entry) => entry.event === 'host_cell_approached').length, approachBeforeResume, 'resume duplicated host_cell_approached telemetry');
 

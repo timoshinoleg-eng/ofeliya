@@ -216,7 +216,7 @@ async function assertCompactResumeMenu(browser) {
         text.startsWith('Мутируй быстрее') ||
         text.startsWith('Носитель:') ||
         text === 'ВЫЗОВ ПОЛУЧЕН' ||
-        text.startsWith('Подави ИММУННОГО ПРАЙМА') ||
+        text.startsWith('Победи ИММУННОГО ПРАЙМА') ||
         text.startsWith('Продержись дольше') ||
         /иммун\.\s*·.*клеток.*мутация/i.test(text) ||
         text === 'ПРИНЯТЬ ВЫЗОВ' ||

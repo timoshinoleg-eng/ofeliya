@@ -128,7 +128,7 @@ export class Juice {
    * Hit-stop твином timeScale (ревью прямо рекомендовало time.timeScale).
    * ДОПОЛНЯЕТ, не заменяет жёсткий фриз GameScene.hitStop(): дип
    * 1 → HIT_STOP_FLOOR → 1 поверх существующего контракта ImpactDirector
-   * (12/20/220 мс) — фриз держит длительность, твин даёт плавный slow-mo хвост.
+   * (12/20/220 мс) — фриз держит длительность, твин замедляет только события часов сцены.
    * Повторный вызов перезапускает дип (предыдущий останавливается).
    * Пост-ревью (патч №11): dip и recover — отдельные поля, остановка
    * явная (stopHitStop), а не через каскад stop() tween.js в chained-твины:
@@ -146,13 +146,13 @@ export class Juice {
     if (isQaDeterministic()) return;
     this.stopHitStop();
     const time = this.scene.time;
-    const world = this.scene.physics?.world as { timeScale: number } | undefined;
     const proxy = { v: 1 };
     const dipMs = Math.max(40, Math.round(ms * 0.55));
     const holdMs = Math.max(0, ms - dipMs);
     const apply = (): void => {
+      // Only the Scene Clock gets the dip. With fixed-step Arcade, a smaller
+      // world.timeScale SHORTENS the step interval and accelerates movement.
       time.timeScale = proxy.v;
-      if (world) world.timeScale = proxy.v;
     };
     const recover = new Tween(proxy, this.group)
       .to({ v: 1 }, HIT_STOP_RECOVERY_MS)
@@ -161,7 +161,6 @@ export class Juice {
       .onUpdate(apply)
       .onComplete(() => {
         time.timeScale = 1;
-        if (world) world.timeScale = 1;
         this.hitStopDip = null;
         this.hitStopRecover = null;
       });

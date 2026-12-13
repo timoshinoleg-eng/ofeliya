@@ -102,7 +102,7 @@ function makeLegendaryChoice(choice, suffix = '') {
           };
           const intersects = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
           const texts = measured.map(({ object }) => object);
-          const subtitle = texts.find((obj) => obj.text.includes('выбери мутацию для СЕРДЦА'));
+          const subtitle = texts.find((obj) => obj.text.includes('выбери мутацию для боя в сердце'));
           const cards = root.list.filter((obj) => obj.type === 'Container' &&
             obj.list?.some((child) => child.type === 'Rectangle' && child.width > 100 && child.height > 100));
           const cardReports = cards.map((card) => {
@@ -111,7 +111,7 @@ function makeLegendaryChoice(choice, suffix = '') {
             const effect = cardText.find((obj) => expected.some((choice) => choice.name === obj.text));
             const expectedChoice = expected.find((choice) => choice.name === effect?.text);
             const description = expectedChoice && cardText.find((obj) => obj.text === expectedChoice.desc);
-            const footer = cardText.find((obj) => obj.text === 'ИЗМЕНИТЬ ПРАВИЛА ЗАБЕГА');
+            const footer = cardText.find((obj) => obj.text === 'ВЫБРАТЬ МУТАЦИЮ');
             const plate = effect && card.list.find((obj) => obj.type === 'Rectangle' && obj.width > 100 && obj.height <= 44 && Math.abs(obj.y - effect.y) < 1);
             const effectBounds = effect ? bounds(effect) : null;
             return {

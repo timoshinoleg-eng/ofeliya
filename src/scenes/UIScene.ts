@@ -1,3 +1,5 @@
+import { MISSION_MENU } from '../game/missions/ShortMissionRun';
+import { missionProgress, rnaExitReady, showMissionResult } from '../game/missions/ShortMissionPanel';
 import { PreparedShare } from '../platform/ResultFileShare';
 import Phaser from 'phaser';
 import {
@@ -49,6 +51,7 @@ import {
   buildDuelShareText,
   buildShareText,
   formatBuildSummary,
+  formatStagePicks,
   mutationCardHeader,
 } from '../game/UiCopy';
 import { fmtInt } from '../game/UiFormat';
@@ -73,11 +76,11 @@ import type { GameScene } from './GameScene';
 const DEPTH = 50;
 
 const ONBOARDING_COPY: Record<OnboardingStepId, { title: string; body: string }> = {
-  move: { title: 'Шаг 1 / 5 — Движение', body: 'Зажми экран и веди палец — штамм поплывёт за ним.' },
-  autoAttack: { title: 'Шаг 2 / 5 — Атака', body: 'Штамм атакует сам. Просто подплывай к иммунным клеткам.' },
-  pickup: { title: 'Шаг 3 / 5 — РНК', body: 'Собирай РНК из уничтоженных иммунных клеток — она запускает мутацию.' },
+  move: { title: 'Шаг 1 / 5 — Движение', body: 'Коснись экрана и веди палец в нужную сторону.' },
+  autoAttack: { title: 'Шаг 2 / 5 — Атака', body: 'Штамм стреляет сам. Держи врагов на расстоянии.' },
+  pickup: { title: 'Шаг 3 / 5 — РНК', body: 'Собирай РНК с побеждённых врагов, чтобы выбрать мутацию.' },
   levelUp: { title: 'Шаг 4 / 5 — Мутация', body: 'Выбери мутацию, чтобы усилить штамм.' },
-  infect: { title: 'Шаг 5 / 5 — Заражение', body: 'Крупная клетка организма: войди и стой внутри — она заразится и лопнет.' },
+  infect: { title: 'Шаг 5 / 5 — Заражение', body: 'Задержись внутри большой клетки. Она заразится и взорвётся.' },
 };
 
 // The three control profiles read different touch zones (floating drag anywhere,
@@ -85,9 +88,9 @@ const ONBOARDING_COPY: Record<OnboardingStepId, { title: string; body: string }>
 // names the zone the active profile actually responds to instead of implying
 // any point on screen works everywhere.
 const ONBOARDING_MOVE_BODY: Record<ControlMode, string> = {
-  'one-hand': 'Зажми экран и веди палец — штамм поплывёт за ним.',
-  'two-hand': 'Зажми левую половину экрана и веди палец — штамм поплывёт.',
-  'dual-move': 'Зажми нижний стик слева или справа и веди палец — штамм поплывёт.',
+  'one-hand': 'Коснись экрана и веди палец в нужную сторону.',
+  'two-hand': 'Для движения веди пальцем по левой половине экрана.',
+  'dual-move': 'Для движения потяни любой из двух стиков внизу экрана.',
 };
 
 function compactHudNumber(value: number): string {
@@ -123,6 +126,7 @@ type PendingBossReveal = {
 
 export class UIScene extends Phaser.Scene {
   private gs: GameScene | null = null;
+  private missionHint: Phaser.GameObjects.Text | null = null;
   private juice!: Juice;
 
   private hudBackdrop!: Phaser.GameObjects.Rectangle;
@@ -159,6 +163,9 @@ export class UIScene extends Phaser.Scene {
   private hpText!: Phaser.GameObjects.Text;
   private muteText!: Phaser.GameObjects.Text;
   private pauseHit!: Phaser.GameObjects.Rectangle;
+  private readonly missionHudPress = new Map<Phaser.Input.Pointer, {
+    button: Phaser.GameObjects.GameObject; time: number;
+  }>();
   private pauseText!: Phaser.GameObjects.Text;
   private joystick: Joystick | null = null;
   private twinStick: TwinStickControls | null = null;
@@ -176,6 +183,7 @@ export class UIScene extends Phaser.Scene {
   private transitionOverlay: Phaser.GameObjects.Container | null = null;
   private pauseOverlay: Phaser.GameObjects.Container | null = null;
   private manualPaused = false;
+  private mutationResumeHint: Phaser.GameObjects.Text | null = null;
   private modalOpen = false;
   private pendingBossReveal: PendingBossReveal | null = null;
   private activeBossReveals = 0;
@@ -323,11 +331,11 @@ export class UIScene extends Phaser.Scene {
         ),
         hitAreaCallback: Phaser.Geom.Rectangle.Contains,
         useHandCursor: true,
-      })
-      .on('pointerup', () => {
-        const muted = Sfx.toggle();
-        this.muteText.setText('♪').setColor(muted ? '#5a6480' : '#35e0ff');
       });
+    this.bindHudTap(this.muteText, () => {
+      const muted = Sfx.toggle();
+      this.muteText.setText('♪').setColor(muted ? '#5a6480' : '#35e0ff');
+    });
 
     this.pauseHit = this.add
       .rectangle(W - 52, 65, 34, 30, 0x141a2e, 0.92)
@@ -342,8 +350,8 @@ export class UIScene extends Phaser.Scene {
         ),
         hitAreaCallback: Phaser.Geom.Rectangle.Contains,
         useHandCursor: true,
-      })
-      .on('pointerup', () => this.showPauseMenu());
+      });
+    this.bindHudTap(this.pauseHit, () => this.showPauseMenu());
     this.pauseText = this.add
       .text(W - 52, 65, 'II', {
         fontFamily: FONT,
@@ -382,6 +390,9 @@ export class UIScene extends Phaser.Scene {
     const controlMode =
       (this.registry.get('controlMode') as ControlMode | undefined) ?? readControlMode();
     this.registry.set('controlMode', controlMode);
+    // Run before the sticks: the very same new press must also begin movement.
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, this.onMutationPointer, this);
+    window.addEventListener('keydown', this.onMutationKey, true);
     this.joystick = null;
     this.twinStick = null;
     this.dualMove = null;
@@ -394,9 +405,41 @@ export class UIScene extends Phaser.Scene {
       this.joystick = new Joystick(this, () => this.uiBlocked);
     }
 
+    this.missionHint = null;
+    if (this.gs.shortMission) {
+      this.missionHint = this.add.text(W / 2, 114, '', {
+        fontFamily: UI_FONT, fontSize: '13px', color: VISUAL_TEXT.host,
+        backgroundColor: '#080f14', padding: { x: 9, y: 6 }, align: 'center',
+      }).setOrigin(0.5).setDepth(DEPTH + 1).setResolution(2).setName('mission-objective');
+      const start = () => {
+        if (!this.uiBlocked && !this.overShown && this.gs) this.gs.shortMission?.startMoving(this.gs);
+      };
+      const pointer = (p: Phaser.Input.Pointer) => {
+        if (p.y > Math.max(104, this.scale.height * 0.135)) start();
+      };
+      const key = (e: KeyboardEvent) => {
+        if (!e.repeat && /^(Key[WASD]|Arrow(Left|Right|Up|Down))$/.test(e.code)) start();
+      };
+      const reset = () => this.resetControls();
+      const disarm = () => this.missionHudPress.clear();
+      window.addEventListener('blur', disarm);
+      this.input.on('pointerdown', pointer);
+      this.input.keyboard?.on('keydown', key);
+      document.addEventListener('visibilitychange', reset);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        disarm();
+        window.removeEventListener('blur', disarm);
+        this.input.off('pointerdown', pointer);
+        this.input.keyboard?.off('keydown', key);
+        document.removeEventListener('visibilitychange', reset);
+      });
+    }
     this.scale.on('resize', this.onUiResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.onUiResize, this);
+      this.input.off(Phaser.Input.Events.POINTER_DOWN, this.onMutationPointer, this);
+      window.removeEventListener('keydown', this.onMutationKey, true);
+      this.mutationResumeHint = null;
       this.rnaPickupTimer = null;
       this.contextHintTimer = null;
       this.contextHintKey = null;
@@ -424,9 +467,38 @@ export class UIScene extends Phaser.Scene {
     this.juice.update();
     this.gs?.notificationRegion.setBlocked(this.uiBlocked || this.modalOpen || this.overShown ||
       this.isBossPresentationActive() || this.contextHintKey !== null || this.pendingContextHints.length > 0 || document.visibilityState === 'hidden' || !this.scene.isActive('Game'));
-    const run = this.registry.get('run') as RunSnapshot | undefined;
+    const mission = this.gs?.shortMission;
+    if (mission && mission.state.status !== 'playing') {
+      if (!this.overShown) {
+        this.overShown = true;
+        this.uiBlocked = true;
+        this.resetControls();
+        this.setHudHidden(true);
+        this.missionHint?.setVisible(false);
+        let leaving = false;
+        showMissionResult(this, mission, next => {
+          if (leaving) return;
+          leaving = true;
+          if (next) this.registry.set(MISSION_MENU, next);
+          this.scene.stop('Game');
+          this.scene.start('Menu');
+        });
+      }
+      return;
+    }
+    let run = this.registry.get('run') as RunSnapshot | undefined;
     const W = this.scale.width;
     const H = this.scale.height;
+    if (run && mission) {
+      const def = mission.controller.definition;
+      const s = mission.state;
+      const shieldSteps = (s.activatedMask === 3 ? 2 : s.activatedMask ? 1 : 0) + Number(s.shieldBroken);
+      const xp = def.id === 'rna' ? s.rna : def.id === 'shield' ? shieldSteps : s.elapsedMs;
+      const xpNext = def.id === 'rna' ? def.rnaTarget : def.id === 'shield' ? 4 : def.limitMs;
+      run = { ...run, xp, xpNext };
+      this.missionHint?.setX(W / 2).setText(missionProgress(mission) +
+        (mission.waiting ? '\nКоснись поля или нажми стрелку' : ''));
+    }
     if (run) {
       this.armOnboarding(run);
       this.tickOnboarding(run);
@@ -453,18 +525,24 @@ export class UIScene extends Phaser.Scene {
         }
       }
 
-      this.timerText.setText(fmtTime(run.timeMs));
-      const causalLabel = `РНК ${run.xp}/${run.xpNext} → МУТАЦИЯ`;
-      this.levelText.setText(causalLabel);
-      const availableLabelWidth =
-        this.timerText.x - this.timerText.width / 2 - this.levelText.x - 8;
-      if (this.levelText.width > availableLabelWidth) {
-        this.levelText.setText(`РНК ${run.xp}/${run.xpNext}`);
-      }
-      if (this.levelText.width > availableLabelWidth) {
-        this.levelText.setText(
-          `РНК ${compactHudNumber(run.xp)}/${compactHudNumber(run.xpNext)}`
-        );
+      this.timerText.setText(fmtTime(mission ? Math.ceil(mission.state.remainingMs / 1000) * 1000 : run.timeMs));
+      if (mission) {
+        this.levelText.setText(mission.state.missionId === 'rna'
+          ? (rnaExitReady(mission) ? 'ВЫХОД' : 'СБОР')
+          : mission.state.missionId === 'survive' ? 'ВОЛНА' : 'ЗАЩИТА');
+      } else {
+        const causalLabel = `РНК ${run.xp}/${run.xpNext} → МУТАЦИЯ`;
+        this.levelText.setText(causalLabel);
+        const availableLabelWidth =
+          this.timerText.x - this.timerText.width / 2 - this.levelText.x - 8;
+        if (this.levelText.width > availableLabelWidth) {
+          this.levelText.setText(`РНК ${run.xp}/${run.xpNext}`);
+        }
+        if (this.levelText.width > availableLabelWidth) {
+          this.levelText.setText(
+            `РНК ${compactHudNumber(run.xp)}/${compactHudNumber(run.xpNext)}`
+          );
+        }
       }
       this.layoutRnaPickupFeedback();
       this.killsText.setText(`УНИЧТОЖЕНО ${run.kills}`);
@@ -824,7 +902,7 @@ export class UIScene extends Phaser.Scene {
 
     c.add(
       this.add
-        .text(W / 2, H * 0.34, 'ОРГАН ДОСТИГНУТ', {
+        .text(W / 2, H * 0.34, 'ПУТЬ К СЕРДЦУ ОТКРЫТ', {
           fontFamily: FONT,
           fontSize: compact ? '13px' : '15px',
           fontStyle: 'bold',
@@ -1038,7 +1116,7 @@ export class UIScene extends Phaser.Scene {
     );
     c.add(
       this.add
-        .text(W * 0.52, H / 2 - 31, 'ИММУННЫЙ КОНТАКТ', {
+        .text(W * 0.52, H / 2 - 31, 'ПОЯВЛЯЕТСЯ БОСС', {
           fontFamily: FONT,
           fontSize: compact ? '10px' : '11px',
           fontStyle: 'bold',
@@ -1329,6 +1407,7 @@ export class UIScene extends Phaser.Scene {
     this.comboText.setPosition(HUD.row.comboX, HUD.row.comboY).setFontSize(HUD.type.combo);
     this.lastCombo = 0; // Refit an unchanged combo after orientation/viewport changes.
     this.contextHintContainer?.setPosition(W / 2, 116);
+    this.mutationResumeHint?.setPosition(W / 2, 116);
     this.contextHintPanel?.setSize(Math.min(W - 28, 360), 34);
     this.contextHintText
       ?.setFontSize(W < 370 ? 11 : 12)
@@ -1388,7 +1467,30 @@ export class UIScene extends Phaser.Scene {
     };
   }
 
+  private bindHudTap(button: Phaser.GameObjects.GameObject, activate: () => void): void {
+    if (!this.gs?.shortMission) {
+      button.on('pointerup', activate);
+      return;
+    }
+
+    // Phaser also dispatches pointerup on touchcancel and on a stick drag
+    // ending over a button. Pointer slots can be reused between touches.
+    button.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (!this.uiBlocked && !this.overShown) this.missionHudPress.set(p, { button, time: p.downTime });
+    });
+    button.on('pointerout', (p: Phaser.Input.Pointer) => {
+      if (this.missionHudPress.get(p)?.button === button) this.missionHudPress.delete(p);
+    });
+    button.on('pointerup', (p: Phaser.Input.Pointer) => {
+      const press = this.missionHudPress.get(p);
+      this.missionHudPress.delete(p);
+      if (press?.button !== button || press.time !== p.downTime || p.wasCanceled) return;
+      if (!this.uiBlocked && !this.overShown) activate();
+    });
+  }
+
   private resetControls(): void {
+    this.missionHudPress.clear();
     this.joystick?.reset();
     this.twinStick?.reset();
     this.dualMove?.reset();
@@ -1398,6 +1500,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private armOnboarding(run: RunSnapshot): void {
+    if (this.gs?.shortMission) return;
     if (this.onboardingArmed) return;
     this.onboardingArmed = true;
     if (SaveSystem.get().tutorialDone) return;
@@ -1448,7 +1551,7 @@ export class UIScene extends Phaser.Scene {
     const copy = ONBOARDING_COPY[step.id];
     const W = this.scale.width;
     const hidden =
-      Boolean(this.gs?.notificationRegion.occupied) || this.contextHintKey !== null || this.pendingContextHints.length > 0 || this.overShown || this.modalOpen || this.isBossPresentationActive();
+      Boolean(this.gs?.notificationRegion.occupied) || this.contextHintKey !== null || this.pendingContextHints.length > 0 || this.overShown || this.modalOpen || Boolean(this.mutationResumeHint) || this.isBossPresentationActive();
     if (!this.onboardingContainer) {
       const panelW = Math.min(W - 28, 380);
       const panel = this.add
@@ -1566,7 +1669,7 @@ export class UIScene extends Phaser.Scene {
     );
     c.add(
       this.add
-        .text(W / 2, H * 0.41, 'забег остановлен', {
+        .text(W / 2, H * 0.41, this.gs?.shortMission ? 'При выходе миссия прервётся' : 'забег остановлен', {
           fontFamily: UI_FONT,
           fontSize: compact ? '12px' : '14px',
           fontStyle: '650',
@@ -1663,7 +1766,7 @@ export class UIScene extends Phaser.Scene {
         W / 2,
         titleY + titleT.height / 2 + subtitleGap,
         legendaryReward
-          ? 'ИММУННЫЙ ПРАЙМ подавлен · выбери мутацию для СЕРДЦА'
+          ? 'ИММУННЫЙ ПРАЙМ побеждён · выбери мутацию для боя в сердце'
           : 'МУТАЦИЯ ' + gs.runState.stage.level + ' · выбери карту',
         {
           fontFamily: UI_FONT,
@@ -1694,7 +1797,10 @@ export class UIScene extends Phaser.Scene {
       legendaryReward &&
       expandedTop >= minTop &&
       expandedBottom <= H - gap;
-    const ch = compact ? (expandedStackFits ? expandedCardHeight : 124) : 148;
+    // Leave 3 px between a two-line description and its badge. Retain the
+    // short fallback when even a packed stack would clip the header or footer.
+    const compactHeight = minTop + cards.length * (130 + gap) <= H ? 130 : 124;
+    const ch = compact ? (expandedStackFits ? expandedCardHeight : compactHeight) : 148;
     const totalH = cards.length * ch + (cards.length - 1) * gap;
     if (blockCenter - totalH / 2 < minTop) blockCenter = minTop + totalH / 2;
     // The push-down guarantees header clearance but can shove the last card past the
@@ -1703,6 +1809,20 @@ export class UIScene extends Phaser.Scene {
     if (blockCenter + totalH / 2 > H - gap) blockCenter = H - gap - totalH / 2;
     let y = blockCenter - totalH / 2 + ch / 2;
     const sheenCards: MutationSheenCard[] = [];
+
+    // One press per finger and per offer. Phaser reuses pointers and emits
+    // pointerup even for touchcancel. Another held finger must not steal the first tap.
+    const presses = new Map<Phaser.Input.Pointer, { card: number; time: number }>();
+    const disarm = () => presses.clear();
+    window.addEventListener('blur', disarm);
+    window.addEventListener('pagehide', disarm);
+    document.addEventListener('visibilitychange', disarm);
+    c.once('destroy', () => {
+      window.removeEventListener('blur', disarm);
+      window.removeEventListener('pagehide', disarm);
+      document.removeEventListener('visibilitychange', disarm);
+      disarm();
+    });
 
     cards.forEach((def: UpgradeDef, cardIndex: number) => {
       const card = this.add.container(W / 2, y);
@@ -1713,11 +1833,11 @@ export class UIScene extends Phaser.Scene {
         : def.rarity === 'rare' ? VISUAL.rare : VISUAL.host;
       const progress = getUpgradeProgress(gs.runState, def);
       // C2: the effect plate gains the absolute «было → стало» values for one
-      // stack plus the synergy tag («→ ГИПЕРШИП» etc.) when the card carries
+      // stack plus the synergy tag («Путь: ГИПЕРШИП» etc.) when the card carries
       // an evolutionHint. Ceremony cards (evolution/legendary) and unknown
       // ids get no suffix, so their plates render exactly as before.
       const effectSuffix = formatUpgradeEffectSuffix(gs.runState, def);
-      const effectLabel = effectSuffix ? `${def.name} · ${effectSuffix}` : def.name;
+      const effectLabel = effectSuffix ? `${def.name} · ${effectSuffix.replace(/ → /g, '→')}` : def.name;
       const special = evolution || legendary;
       const bg = this.add
         .rectangle(0, 0, cw, ch, VISUAL.panel, 0);
@@ -1794,7 +1914,7 @@ export class UIScene extends Phaser.Scene {
       const family = mutationCardHeader(def);
       card.add(
         this.add
-          .text(tx, -ch / 2 + 8, family, {
+          .text(tx, -ch / 2 + (compact ? 5 : 8), family, {
             fontFamily: FONT,
             fontSize: compact ? '11px' : '12px',
             fontStyle: 'bold',
@@ -1888,9 +2008,9 @@ export class UIScene extends Phaser.Scene {
               right,
               ch / 2 - 19,
               legendary
-                ? 'ИЗМЕНИТЬ ПРАВИЛА ЗАБЕГА'
+                ? 'ВЫБРАТЬ МУТАЦИЮ'
                 : evolution
-                  ? 'ЗАКРЕПИТЬ МУТАЦИЮ'
+                  ? 'ПРИМЕНИТЬ МУТАЦИЮ'
                   : 'РАЗОВАЯ АДАПТАЦИЯ',
               {
               fontFamily: UI_FONT,
@@ -1903,16 +2023,16 @@ export class UIScene extends Phaser.Scene {
         );
       }
 
-      const armedPointers = new Set<number>();
-      bg.setInteractive({ useHandCursor: true })
-        .on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-          armedPointers.add(pointer.id);
-        })
-        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
-          // A release may resolve only a card that this same pointer actually pressed.
-          // Fresh offers create fresh card instances with an empty armed-pointer set.
-          if (!armedPointers.delete(pointer.id) || !gs.acceptChoiceClick(def.id)) return;
-          Sfx.play('click');
+      bg.setInteractive({ useHandCursor: true });
+      bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (pointer && !document.hidden) presses.set(pointer, { card: cardIndex, time: pointer.downTime });
+      });
+      bg.on('pointerout', (pointer: Phaser.Input.Pointer) => presses.delete(pointer));
+      bg.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+        const press = presses.get(pointer);
+        presses.delete(pointer);
+        if (!press || press.card !== cardIndex || press.time !== pointer.downTime ||
+            pointer.wasCanceled || document.hidden || this.modal !== c || !gs.acceptChoiceClick(def.id)) return;
         const more = gs.chooseUpgrade(def.id);
         const legendaryId = gs.consumeLegendaryCeremony();
         const evolutionId = gs.consumeEvolutionCeremony();
@@ -1930,9 +2050,7 @@ export class UIScene extends Phaser.Scene {
           this.modalOpen = false;
           this.showLevelUp();
         } else {
-          this.hideModal();
-          this.flushContextHint();
-          this.scene.resume('Game');
+          this.waitForMutationInput();
         }
       });
       bg.on('pointerover', () => drawSpecimenSurface(membrane, cw, ch, { accent, fill: VISUAL.panelRaised }));
@@ -2100,7 +2218,7 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setResolution(2);
     const footer = this.add
-      .text(W / 2, H * 0.74, 'ПРАВИЛА ЗАБЕГА ИЗМЕНЕНЫ · НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ', {
+      .text(W / 2, H * 0.74, 'МУТАЦИЯ ПРИМЕНЕНА · НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ', {
         fontFamily: FONT,
         fontSize: compact ? '8px' : '9px',
         fontStyle: 'bold',
@@ -2171,11 +2289,7 @@ export class UIScene extends Phaser.Scene {
           this.uiBlocked = false;
           (this.fanfare as TintableEmitter).setParticleTint?.(COLORS.cyan);
           if (moreChoices) this.showLevelUp();
-          else {
-            this.flushPendingBossReveal();
-            this.flushContextHint();
-            this.scene.resume('Game');
-          }
+          else this.waitForMutationInput();
         },
       });
     };
@@ -2289,17 +2403,58 @@ export class UIScene extends Phaser.Scene {
           this.uiBlocked = false;
           (this.fanfare as TintableEmitter).setParticleTint?.(COLORS.cyan);
           if (moreChoices) this.showLevelUp();
-          else {
-            this.flushPendingBossReveal();
-            this.flushContextHint();
-            this.scene.resume('Game');
-          }
+          else this.waitForMutationInput();
         },
       });
     });
   }
 
+  private waitForMutationInput(): void {
+    this.hideModal();
+    this.uiBlocked = true;
+    const message = this.dualMove ? 'Коснись стика или нажми стрелку'
+      : 'Коснись поля или нажми стрелку';
+    this.mutationResumeHint = this.add.text(this.scale.width / 2, 116, message, {
+      fontFamily: UI_FONT, fontSize: '12px', fontStyle: '700', color: VISUAL_TEXT.ivory,
+      backgroundColor: '#071410', padding: { x: 10, y: 7 },
+    }).setOrigin(0.5).setResolution(2).setDepth(DEPTH + 8).setName('ofeliya-mutation-resume');
+  }
+
+  private onMutationPointer(pointer: Phaser.Input.Pointer, targets: Phaser.GameObjects.GameObject[]): void {
+    if (!this.mutationResumeHint || targets.length || !pointer.isDown) return;
+    // Match the existing stick zones; never mistake the HUD or a card release for input.
+    const h = this.scale.height;
+    if (this.dualMove ? pointer.y < h * 0.76 : pointer.y <= Math.max(104, h * 0.135)) return;
+    this.resumeMutation();
+  }
+
+  private readonly onMutationKey = (event: KeyboardEvent): void => {
+    if (!this.mutationResumeHint || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+        event.isComposing || event.defaultPrevented || !this.scene.isActive()) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,button,[contenteditable]')) return;
+    if (/^(?:Arrow(?:Up|Down|Left|Right)|Key[WASD]|Space|Enter)$/.test(event.code)) this.resumeMutation();
+  };
+
+  private resumeMutation(): void {
+    const gs = this.gs;
+    if (!this.mutationResumeHint || !gs || gs.awaitingChoice || this.manualPaused || this.modalOpen ||
+        this.transitionOverlay || this.isBossPresentationActive() || this.overShown ||
+        document.hidden || !this.scene.isPaused('Game')) return;
+    this.mutationResumeHint.destroy();
+    this.mutationResumeHint = null;
+    this.uiBlocked = false;
+    // Both scene clocks receive Phaser's absolute frame time. While Game was paused
+    // only UI advanced. Rebase an existing hit window before the first Arcade step.
+    const remaining = gs.player.hurtUntil - gs.time.now;
+    if (remaining > 0) gs.player.hurtUntil = this.time.now + remaining;
+    // Synchronous so the keyboard plugin can receive this same keydown.
+    this.game.scene.resume('Game');
+    this.flushContextHint();
+  }
+
   private hideModal(): void {
+    this.mutationResumeHint?.destroy();
+    this.mutationResumeHint = null;
     this.modal?.destroy();
     this.modal = null;
     this.modalViewport = null;
@@ -2545,6 +2700,7 @@ export class UIScene extends Phaser.Scene {
     // emerged, so it can be named. The tags are only meaningful for a focused
     // build; a hybrid build has no single set of signals.
     const runIdentity = assessRunIdentity(res);
+    const picks = formatStagePicks(res);
     const identityTags =
       runIdentity.focused && runIdentity.signals.length > 0
         ? ` (${runIdentity.signals.join(' · ')})`
@@ -2554,7 +2710,7 @@ export class UIScene extends Phaser.Scene {
         .text(
           W / 2,
           detailY,
-          `Архетип: ${runIdentity.label}${identityTags}`,
+          [`Твой стиль: ${runIdentity.label}${identityTags}`, picks].filter(Boolean).join('\n'),
           {
             fontFamily: FONT,
             fontSize: compact ? '9px' : '10px',
@@ -2687,9 +2843,9 @@ export class UIScene extends Phaser.Scene {
     }
 
     const rec: string[] = [];
-    if (res.records.timeRecord && res.timeMs > 0) rec.push(res.win ? 'победа' : 'выживание');
-    if (res.records.killsRecord) rec.push('иммунитет');
-    if (res.records.levelRecord) rec.push('мутация');
+    if (res.records.timeRecord && res.timeMs > 0) rec.push(res.win ? 'время' : 'время');
+    if (res.records.killsRecord) rec.push('враги');
+    if (res.records.levelRecord) rec.push('уровень');
     if (rec.length > 0) {
       detailY += compact ? 24 : 28;
       c.add(
@@ -2721,8 +2877,8 @@ export class UIScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setResolution(2)
         .setName('ofeliya-result-codex-entries');
-      codexPlate.setInteractive({ useHandCursor: true });
-      codexPlate.on('pointerup', () => {
+      // ResultReport owns both the scroll surface and its clipped link.
+      codexPlate.on('open-codex', () => {
         this.registry.set('openCodexOnMenu', true);
         this.gs?.scene.stop();
         this.scene.start('Menu');
@@ -2741,7 +2897,7 @@ export class UIScene extends Phaser.Scene {
             : `дольше ${fmtTime(challengeTarget.timeMs)}`;
       const beaten = ranked && isChallengeBeaten(challengeTarget, res);
       const label = ranked
-        ? `ВЫЗОВ ${beaten ? 'ПРЕВЗОЙДЁН' : 'НЕ ПРЕВЗОЙДЁН'} · цель ${target}`
+        ? `ВЫЗОВ ${beaten ? 'ВЫПОЛНЕН' : 'НЕ ВЫПОЛНЕН'} · цель: ${target}`
         : 'ВЫЗОВ НЕ ЗАСЧИТАН · требуется СТАНДАРТ';
       c.add(
         this.add
@@ -2763,9 +2919,9 @@ export class UIScene extends Phaser.Scene {
       const localBeat = isDuelBeaten(duelChallenge.targetTimeMs, res.win, res.timeMs);
       const label = res.win
         ? localBeat
-          ? `ДУЭЛЬ · БЫСТРЕЕ ЦЕЛИ ${fmtTime(duelChallenge.targetTimeMs)}`
+          ? `ДУЭЛЬ · ЦЕЛЬ ДОСТИГНУТА · ${fmtTime(duelChallenge.targetTimeMs)}`
           : `ДУЭЛЬ · ЦЕЛЬ ${fmtTime(duelChallenge.targetTimeMs)}`
-        : `ДУЭЛЬ · ЦЕЛЬ ${fmtTime(duelChallenge.targetTimeMs)} · НУЖЕН ФИНИШ`;
+        : `ДУЭЛЬ · ЦЕЛЬ ${fmtTime(duelChallenge.targetTimeMs)} · ЗАВЕРШИ КАМПАНИЮ`;
       c.add(
         this.add
           .text(W / 2, detailY, label, {
@@ -2894,12 +3050,12 @@ export class UIScene extends Phaser.Scene {
         void sharePreparedResult(legacyText, link ?? undefined).then((ok) => {
           if (ok === null || shareDisposed) return;
           if (!ok) {
-            this.toast(c, 'Нативный шаринг недоступен в этом клиенте');
+            this.toast(c, 'Здесь нельзя поделиться результатом');
           } else {
             void trackProductEvent('share', PlatformBridge, { kind: 'challenge', runSeed: res.runSeed, daily: Boolean(dailyIntent) });
           }
           if (ok && !link && PlatformBridge.kind === 'max') {
-            this.toast(c, 'Ссылка вызова не настроена');
+            this.toast(c, 'Ссылка на вызов недоступна');
           }
         });
         return;
@@ -2908,27 +3064,27 @@ export class UIScene extends Phaser.Scene {
       if (!duelCreatable) {
         void sharePreparedResult(shareText).then((ok) => {
           if (ok === null || shareDisposed) return;
-          if (!ok) this.toast(c, 'Нативный шаринг недоступен в этом клиенте');
+          if (!ok) this.toast(c, 'Здесь нельзя поделиться результатом');
           else void trackProductEvent('share', PlatformBridge, { kind: dailyIntent ? 'daily-result' : 'result', runSeed: res.runSeed, daily: Boolean(dailyIntent) });
         });
         return;
       }
 
-      this.toast(c, 'Создаю фиксированную дуэль…');
+      this.toast(c, 'Создаём дуэль…');
       void createFixedSeedDuel(res, PlatformBridge).then((created) => {
         if (!created) {
-          this.toast(c, 'Не удалось создать дуэль · нужен подтверждённый MAX/TG запуск');
+          this.toast(c, 'Дуэль недоступна. Открой игру в MAX или Telegram.');
           return;
         }
         const payload = encodeDuelStartPayload(created.challengeId);
         const link = payload ? PlatformBridge.buildStartLink(payload) : null;
         if (!link) {
-          this.toast(c, 'Ссылка дуэли не настроена для этой платформы');
+          this.toast(c, 'Ссылка на дуэль здесь недоступна');
           return;
         }
         const duelText = buildDuelShareText(fmtTime(created.targetTimeMs));
         void PlatformBridge.shareResult(duelText, link).then((ok) => {
-          this.toast(c, ok ? 'ДУЭЛЬ СОЗДАНА · ссылка готова' : 'Нативный шаринг недоступен в этом клиенте');
+          this.toast(c, ok ? 'ДУЭЛЬ СОЗДАНА · ссылка готова' : 'Здесь нельзя поделиться результатом');
           if (ok) void trackProductEvent('share', PlatformBridge, { kind: 'duel', runSeed: res.runSeed, daily: false });
         });
       });

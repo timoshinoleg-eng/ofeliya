@@ -43,7 +43,7 @@ export const EASY_DIFFICULTY: DifficultyProfile = {
   shortLabel: 'ЛЁГКИЙ',
   // Two short lines keep the copy inside the Menu selector panel at every
   // width: "a more relaxed mode for the basics" — controls and mechanics.
-  description: 'Более спокойный\nрежим для основ',
+  description: 'Для знакомства\nс игрой',
   // Damage is the first thing a beginner meets: halving it roughly doubles the
   // number of mistakes the player can absorb before the run ends.
   enemyHpMultiplier: 1,
@@ -75,7 +75,7 @@ export const STANDARD_DIFFICULTY: DifficultyProfile = {
   id: 'standard',
   label: 'СТАНДАРТ',
   shortLabel: 'СТАНДАРТ',
-  description: 'Базовый ритм кампании',
+  description: 'Обычная сложность',
   enemyHpMultiplier: 1,
   enemyDamageMultiplier: 1,
   enemySpeedMultiplier: 1,
@@ -100,7 +100,7 @@ export const STRAINED_DIFFICULTY: DifficultyProfile = {
   id: 'strained',
   label: 'НАПРЯЖЕНИЕ',
   shortLabel: 'НАПРЯЖЕНИЕ',
-  description: 'Особые клетки мутируют · давление растёт',
+  description: 'Враги сильнее и быстрее',
   enemyHpMultiplier: 1.08,
   enemyDamageMultiplier: 1.12,
   enemySpeedMultiplier: 1.06,

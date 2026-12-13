@@ -1,49 +1,55 @@
 import Phaser from 'phaser';
-import { DEFAULT_SKIN_ID, SKIN_CATALOG } from '../game/collection/ClientCollection';
+import { SKIN_CATALOG, type AchievementProgress } from '../game/collection/ClientCollection';
 import { clientCollection, clientFlags, cosmeticColor } from '../systems/ClientExperience';
-import { rewardReveal, squashAndStretch } from './ClientJuice';
 import { PlatformBridge } from '../platform';
-import { FONT, UI_FONT } from '../game/config';
-import { META_COPY } from '../game/UiCopy';
-import { fmtInt } from '../game/UiFormat';
-import { VISUAL, VISUAL_TEXT } from './visualTokens';
-import { createMetaDock, createModalFrame, MODAL, type MetaDockTarget } from './modal';
-import { collectionPageCount, shouldShowPaginator } from './collectionPages';
-import { ScrollViewport } from './ScrollViewport';
-import type { MenuKeyboard, MenuKeyboardControl } from './MenuKeyboard';
+import { createAtlasPage } from './AtlasPage';
+import { fmtInt, toTitleCase } from '../game/UiFormat';
+import { VISUAL as C, VISUAL_TEXT as T } from './visualTokens';
+import type { MetaDockTarget } from './modal';
+import { collectionPageCount } from './collectionPages';
+import type { ScrollViewport } from './ScrollViewport';
+import type { MenuKeyboard } from './MenuKeyboard';
 import { addUiIcon } from './uiIcons';
-import type { UiIconFrame } from './generated/iconFrames';
+import { rewardReveal } from './ClientJuice';
 
-type Page = 'milestones' | 'shells' | 'lab';
+// Keep stable control IDs for old links. "lab" inside Collection is the former
+// read-only research tab, NOT the purchase and prestige surface.
+const tabs = { milestones: 'Вехи', shells: 'Оттенки', lab: 'История' };
+type Page = keyof typeof tabs;
 
-/**
- * The kind of a shell.
- *
- * The base shell and the bio shells are named in the copy of the collection; a
- * shell that is opened by a milestone carries its unlock condition instead.
- */
-function shellSubLabel(skinId: string): string | null {
-  if (skinId === DEFAULT_SKIN_ID) return 'Базовая оболочка';
-  if (skinId === 'skin.gilded-prime') return null;
-  return 'Био-оболочка';
+function duration(ms: number) {
+  const m = Math.floor(ms / 60000);
+  return m >= 60 ? `${fmtInt(m / 60)} ч ${m % 60} мин` : (m ? m + ' мин ' : '') + Math.floor(ms / 1000) % 60 + ' с';
 }
 
-/** Cosmetic-only Muse collection. No inventory, currency, boosts or product save writes. */
+function units(a: AchievementProgress) {
+  return a.id === 'ghost_120' || a.id === 'time_10h' ? duration : fmtInt;
+}
+
+function progress(a: AchievementProgress) {
+  return a.unlocked ? 'Выполнено' : units(a)(a.progress) + ' из ' + units(a)(a.threshold);
+}
+
 export class CollectionBoard {
   private readonly collection = clientCollection();
   private readonly root: Phaser.GameObjects.Container;
+  private viewport?: ScrollViewport;
   private page: Page = 'milestones';
   private offset = 0;
+  private tone = 1;
   private closed = false;
-  private viewport: ScrollViewport | null = null;
 
   constructor(
-    private scene: Phaser.Scene,
-    private dismissed: () => void,
+    private scene: Phaser.Scene, private dismissed: () => void,
     private navigate: (target: MetaDockTarget) => void,
-    private keyboard?: MenuKeyboard
+    private keyboard?: MenuKeyboard, tones = false,
   ) {
     this.root = scene.add.container(0, 0).setDepth(72).setName('ofeliya-collection');
+    if (tones && clientFlags().skins.gallery) {
+      this.page = 'shells';
+      const { selectedSkinId } = this.collection.snapshot();
+      this.tone = Math.max(0, SKIN_CATALOG.findIndex(t => t.id === selectedSkinId));
+    }
     this.collection.visit();
     this.render();
     rewardReveal(scene, this.root, { enabled: clientFlags().juice.enhanced });
@@ -53,325 +59,163 @@ export class CollectionBoard {
 
   private render(): void {
     this.viewport?.destroy();
-    this.viewport = null;
-    this.root.removeAll(true);
-    const s = this.scene;
-    const W = s.scale.width;
-    const H = s.scale.height;
-    const w = Math.min(W - 22, 440);
-    const h = Math.min(H - 24, 620);
-    const left = (W - w) / 2;
-    const top = (H - h) / 2;
-    const compact = H < 650;
-    const state = this.collection.snapshot();
-
-    const dismiss = (): void => this.destroy();
-    const frame = createModalFrame(s, this.root, {
-      x: W / 2,
-      y: H / 2,
-      width: w,
-      height: h,
-      title: META_COPY.collection,
-      compact,
-      withDock: true,
-      onClose: dismiss,
+    const { scene: s, root } = this;
+    const state = this.collection.snapshot(), goals = state.achievements;
+    const done = goals.filter(g => g.unlocked).length;
+    const { x, width, left, right, w, h, cx, start, bottom, body, block, label, hit, pin, finish } = createAtlasPage(s, root, {
+      id: 'collection', title: 'Коллекция', badge: state.readOnly ? '' : `${done}/${goals.length} вех`,
+      tabs, page: this.page, keyboard: this.keyboard,
+      enabled: page => !state.readOnly && (page !== 'shells' || clientFlags().skins.gallery),
+      select: page => { this.page = page; this.offset = 0; this.render(); },
+      dismiss: () => this.destroy(), navigate: this.navigate,
     });
-
-    let contentBody: Phaser.GameObjects.Container | null = null;
-    let textParent = this.root;
-    let controlParent = this.root;
-    const focusTargets: MenuKeyboardControl[] = [];
-    const text = (
-      x: number,
-      y: number,
-      value: string,
-      size = 12,
-      color: string = VISUAL_TEXT.ivory,
-      width = w - MODAL.padX * 2
-    ): Phaser.GameObjects.Text => {
-      const t = s.add
-        .text(x, y, value, { fontFamily: UI_FONT, fontSize: size, color, wordWrap: { width }, lineSpacing: 3 })
-        .setResolution(2);
-      textParent.add(t);
-      return t;
+    let y = start + 10;
+    const line = (value: string, size = 14, color: string = T.ivory, bold = false) => {
+      y += label(x, y, value, size, color, bold).height + 6;
     };
-    const button = (
-      name: string,
-      x: number,
-      y: number,
-      bw: number,
-      label: string,
-      action: () => void,
-      enabled = true,
-      iconFrame?: UiIconFrame
-    ): Phaser.GameObjects.Rectangle => {
-      const hit = s.add
-        .rectangle(x, y, bw, 44, VISUAL.ink, 1)
-        .setStrokeStyle(1, VISUAL.line)
-        .setName(name);
-      if (enabled) hit.setInteractive({ useHandCursor: true }).on('pointerup', (pointer: Phaser.Input.Pointer) => {
-        if (!pointer?.wasCanceled) action();
-      });
-      controlParent.add(hit);
-      if (enabled && contentBody && controlParent === contentBody) {
-        focusTargets.push({ id: name, object: hit, label: () => label, activate: action });
-      }
-      if (iconFrame) {
-        controlParent.add(
-          addUiIcon(s, x, y, iconFrame)
-            .setDisplaySize(20, 20)
-            .setAlpha(enabled ? 1 : 0.45)
-            .setName(`${name}-icon`)
-        );
-      } else {
-        text(x, y, label, 11, enabled ? VISUAL_TEXT.ivory : VISUAL_TEXT.muted, bw - 8).setOrigin(0.5);
-      }
-      return hit;
+    const orb = (i: number, cy: number, r: number) => {
+      const rgb = cosmeticColor(SKIN_CATALOG[i].id);
+      body.add(s.add.circle(x + r, cy, r, rgb).setStrokeStyle(2, C.ivory, 0.3));
+      body.add(s.add.circle(x + r * 0.8, cy - r * 0.23, r * 0.65, C.ivory, 0.26));
     };
-
-    // ---- Tabs --------------------------------------------------------------
-    const tabW = (w - MODAL.padX * 2 - 12) / 3;
-    // The tab row starts below the title band, so it can never cover the close
-    // control of the shared frame: a wide strip of buttons under the top-right
-    // corner used to swallow the tap.
-    const tabY = frame.bodyTop + 20;
-    const tabs: Array<[Page, string]> = [
-      ['shells', META_COPY.shells],
-      ['milestones', META_COPY.milestones],
-      ['lab', META_COPY.lab],
-    ];
-    tabs.forEach(([page, label], index) => {
-      const enabled = page !== 'shells' || clientFlags().skins.gallery;
-      const x = left + MODAL.padX + tabW * (index + 0.5);
-      const active = this.page === page;
-      const plate = s.add
-        .rectangle(x, tabY, tabW - 4, 40, active ? VISUAL.panelRaised : VISUAL.ink, active ? 1 : 0.001)
-        .setStrokeStyle(1, active ? VISUAL.host : VISUAL.line, active ? 0.8 : 0.3)
-        .setName(`ofeliya-collection-${page}`)
-        .setInteractive({ useHandCursor: true });
-      if (!enabled) plate.disableInteractive();
-      plate.on('pointerup', () => {
-        if (!enabled) return;
-        this.page = page;
-        this.offset = 0;
-        this.render();
-      });
-      this.root.add(plate);
-      text(x, tabY, label, compact ? 11 : 12, active ? VISUAL_TEXT.host : VISUAL_TEXT.muted, tabW - 6)
-        .setOrigin(0.5);
-    });
-
-    const y0 = tabY + 34;
-    const rowH = this.page === 'shells' ? 96 : compact ? 78 : 91;
-    const pageSize = Math.max(1, Math.min(4, Math.floor((h - 250) / rowH)));
-    const total = this.page === 'shells' ? SKIN_CATALOG.length : state.achievements.length;
-    const pageCount = collectionPageCount(total, pageSize);
-    const hasPaginator = this.page !== 'lab' && shouldShowPaginator(total, pageSize);
-    contentBody = s.add.container(0, 0).setName('ofeliya-collection-body');
-    this.root.add(contentBody);
-    textParent = contentBody;
-    controlParent = contentBody;
-    let contentBottom = y0;
-
-    if (this.page === 'milestones') {
-      const rows = state.achievements.slice(this.offset, this.offset + pageSize);
-      // The kills milestones share one group header, so the phrase that used to
-      // repeat in every row is written once.
-      const killsGroup = this.offset === 0;
-      const firstRowY = y0 + (killsGroup ? 20 : 0);
-      rows.forEach((a, i) => {
-        const y = firstRowY + i * rowH;
-        controlParent.add(
-          addUiIcon(s, left + MODAL.padX + 7, y + 7, a.unlocked ? 'trophy' : 'target', a.unlocked ? 'host' : 'default')
-            .setDisplaySize(14, 14)
-        );
-        text(
-          left + MODAL.padX + 18,
-          y,
-          a.title,
-          13,
-          a.unlocked ? VISUAL_TEXT.host : VISUAL_TEXT.ivory,
-          w - MODAL.padX * 2 - 18
-        );
-        text(left + MODAL.padX, y + 22, a.description, 11, VISUAL_TEXT.muted);
-        // Every milestone has a numeric target, so the bar is always a real
-        // fraction of a real goal.
-        const barW = w - MODAL.padX * 2;
-        const barY = y + 42;
-        const ratio = a.threshold > 0 ? Math.max(0, Math.min(1, a.progress / a.threshold)) : 0;
-        const back = s.add
-          .rectangle(left + MODAL.padX + barW / 2, barY, barW, 4, VISUAL.ink, 0.9)
-          .setStrokeStyle(1, VISUAL.line, 0.4);
-        const fill = s.add
-          .rectangle(left + MODAL.padX + (barW * ratio) / 2, barY, Math.max(2, barW * ratio), 4,
-            a.unlocked ? VISUAL.host : VISUAL.player, a.unlocked ? 1 : 0.85);
-        controlParent.add([back, fill]);
-        const rest = Math.max(0, a.threshold - a.progress);
-        text(
-          left + MODAL.padX,
-          y + 51,
-          a.unlocked
-            ? `ВЫПОЛНЕНО · ${fmtInt(a.progress)} / ${fmtInt(a.threshold)}`
-            : `${fmtInt(a.progress)} / ${fmtInt(a.threshold)} · ${META_COPY.remaining(rest)}`,
-          11,
-          a.unlocked ? VISUAL_TEXT.host : VISUAL_TEXT.muted
-        );
-      });
-      contentBottom = firstRowY + rows.length * rowH;
-      if (killsGroup) {
-        text(
-          left + MODAL.padX,
-          y0,
-          META_COPY.milestoneKillsGroup(state.killsTotal),
-          11,
-          VISUAL_TEXT.host
-        );
-      }
+    const bar = (g: AchievementProgress) => {
+      block(x, y, width, 5, C.line);
+      if (g.unlocked || g.progress > 0) block(x, y, g.unlocked ? width : width * g.progress / g.threshold, 5, C.host);
+      if (g.id === 'evo_5') for (let i = 1; i < 5; i++) block(x + width * i / 5 - 2, y, 4, 5, C.panel);
+      y += 12;
+    };
+    const focus = (i: number) => { this.tone = i; this.page = 'shells'; this.render(); };
+    let end = bottom;
+    if (state.readOnly) {
+      line('Коллекция недоступна', 18, T.ivory, true);
+      line('Эти данные из более новой версии игры.', 14, T.muted);
     } else if (this.page === 'shells') {
-      // One explanation for the whole tab, not one line per shell.
-      text(left + MODAL.padX, y0, META_COPY.shellsNote, 11, VISUAL_TEXT.muted);
-      const shellTop = y0 + 22;
-      SKIN_CATALOG.slice(this.offset, this.offset + pageSize).forEach((skin, i) => {
-        const y = shellTop + i * rowH;
-        const owned = state.ownedSkinIds.includes(skin.id);
-        const selected = state.selectedSkinId === skin.id;
-        const orb = s.add
-          .circle(left + MODAL.padX + 16, y + 22, 15, cosmeticColor(skin.id), owned ? 0.95 : 0.25)
-          .setStrokeStyle(2, VISUAL.line);
-        controlParent.add(orb);
-        if (owned) orb.setInteractive().on('pointerdown', () => squashAndStretch(s, orb, { enabled: clientFlags().juice.enhanced }));
-        // The sub label names the kind of the shell; the goal names the way to
-        // open it.
-        const goal = state.achievements.find((a) => a.id === skin.earnedBy);
-        const sub = shellSubLabel(skin.id);
-        text(
-          left + MODAL.padX + 40,
-          y,
-          sub ? `${skin.title} (${sub})` : skin.title,
-          12,
-          owned ? VISUAL_TEXT.ivory : VISUAL_TEXT.muted,
-          w - MODAL.padX * 2 - 56
-        );
-        if (goal) {
-          text(
-            left + MODAL.padX + 40,
-            y + 20,
-            owned
-              ? META_COPY.shellUnlockedBy(goal.title)
-              : META_COPY.shellLockedBy(goal.title),
-            10,
-            VISUAL_TEXT.muted,
-            w - MODAL.padX * 2 - 56
-          );
-        }
-        if (selected) {
-          const activePlate = s.add
-            .rectangle(left + w - MODAL.padX - 52, y + 52, 104, 30, VISUAL.host, 0.95)
-            .setStrokeStyle(1, VISUAL.host, 1)
-            .setName(`ofeliya-skin-${skin.id}`);
-          controlParent.add(activePlate);
-          text(left + w - MODAL.padX - 52, y + 52, META_COPY.active, 11, '#080f14').setOrigin(0.5);
-        } else if (!owned) {
-          // A locked shell keeps a named, inert row handle: it is shown, but it
-          // never offers a select action. The state is written where the button
-          // would be: "ЗАКРЫТО", never a select action.
-          const lockedPlate = s.add
-            .rectangle(left + w - MODAL.padX - 52, y + 52, 104, 30, VISUAL.ink, 0.001)
-            .setName(`ofeliya-skin-${skin.id}`);
-          controlParent.add(lockedPlate);
-          text(left + w - MODAL.padX - 52, y + 52, META_COPY.locked, 10, VISUAL_TEXT.muted, 104).setOrigin(0.5);
-        } else if (!state.readOnly) {
-          button(`ofeliya-skin-${skin.id}`, left + w - MODAL.padX - 52, y + 52, 104, 'ВЫБРАТЬ', () => {
-            if (this.collection.selectSkin(skin.id)) this.render();
-          });
-        }
-      });
-      contentBottom = shellTop + Math.min(pageSize, SKIN_CATALOG.length - this.offset) * rowH;
-    } else {
-      text(left + MODAL.padX, y0, 'ИССЛЕДОВАНИЯ · БЕЗ УСИЛЕНИЙ', 13, VISUAL_TEXT.host);
-      const today = new Date();
-      today.setUTCHours(0, 0, 0, 0);
-      for (let i = 0; i < 7; i++) {
-        const date = new Date(today.getTime() - (6 - i) * 86400000);
-        const day = date.toISOString().slice(0, 10);
-        const visited = state.recentVisitDays.includes(day);
-        const x = left + MODAL.padX + ((w - MODAL.padX * 2) / 7) * (i + 0.5);
-        text(x, y0 + 29, `${visited ? '◆' : '◇'} ${date.getUTCDate()}`, 10, visited ? VISUAL_TEXT.host : VISUAL_TEXT.muted, 40)
-          .setOrigin(0.5, 0);
+      const skin = SKIN_CATALOG[this.tone];
+      const goal = goals.find(g => g.id === skin.earnedBy);
+      const owned = state.ownedSkinIds.includes(skin.id);
+      const selected = state.selectedSkinId === skin.id;
+      const bg = block(left, start, w, 1, C.panelRaised).setOrigin(0.5, 0);
+      orb(this.tone, y + 23, 19);
+      label(x + 48, y, !goal ? 'Базовый оттенок' : owned ? 'Открыт оттенок' : 'Как открыть', 13, T.host, true);
+      y += 21 + label(x + 48, y + 21, goal ? skin.title : 'Исходный', 19, T.ivory, true, width - 48).height + 8;
+      if (goal) {
+        line(goal.description);
+        bar(goal);
+        const rowTop = y;
+        y += label(x, y, toTitleCase(goal.title), 13, T.muted, false, width - 91).height + 9;
+        label(right, rowTop, progress(goal), 13, T.host, true).setOrigin(1, 0);
       }
-      const done = state.achievements.filter((a) => a.unlocked).length;
-      const branches: Array<[string, string]> = [
-        ['МЕТАБОЛИЗМ', 'Записи собранной РНК и длительности забегов.'],
-        ['ХИТИН', 'История серий без урона и завершённых забегов.'],
-        ['ХЕМОТАКСИС', 'Исследование клеток хозяина и элитных противников.'],
-      ];
-      const branchStep = Math.min(68, Math.max(48, (h - 300) / 3));
-      branches.forEach(([title, desc], i) => {
-        text(left + MODAL.padX, y0 + 57 + i * branchStep, title, 14);
-        text(left + MODAL.padX, y0 + 80 + i * branchStep, desc, 12, VISUAL_TEXT.muted);
+      if (owned && !selected) {
+        block(x, y, width, 44, C.host);
+        label(cx, y + 22, 'Выбрать оттенок', 14, '#080f14', true).setOrigin(0.5);
+        hit('ofeliya-skin-' + skin.id, 'Выбрать ' + skin.title, x, y, width, 44, () => {
+          if (this.collection.selectSkin(skin.id)) this.render();
+        });
+        y += 53;
+      } else {
+        hit('ofeliya-skin-' + skin.id, skin.title, x, start, width, 44);
+        if (selected) line('Выбран', 13, T.host, true);
+      }
+      bg.displayHeight = y - start;
+      y += 9;
+      label(right, y, `${state.ownedSkinIds.length} из ${SKIN_CATALOG.length}`, 13, T.muted, true).setOrigin(1, 0);
+      line('Оттенки «Нулевого»', 13, T.muted, true);
+      SKIN_CATALOG.forEach((item, i) => {
+        if (i === this.tone) return;
+        const current = state.selectedSkinId === item.id, available = state.ownedSkinIds.includes(item.id);
+        const caption = i ? item.title : 'Исходный';
+        const a = goals.find(g => g.id === item.earnedBy);
+        const sub = available ? (i ? 'Доступен' : 'Выбрать') : a ? progress(a) : '';
+        const rowY = y;
+        const name = label(x + 36, y + 7, caption, 14, T.ivory, true, width - (current ? 106 : 58));
+        const rowH = Math.max(52, name.height + (current ? 14 : 31));
+        if (current) label(right, y + rowH / 2, 'Выбран', 13, T.host, true).setOrigin(1, 0.5);
+        else {
+          label(x + 36, y + name.height + 9, sub, 12, T.muted);
+          body.add(addUiIcon(s, right - 8, y + rowH / 2, 'chevron-right').setDisplaySize(16, 16));
+        }
+        orb(i, y + rowH / 2, 13);
+        hit((available ? 'ofeliya-skin-' : 'ofeliya-view-') + item.id, caption, x, rowY, width, rowH,
+          current ? undefined : i ? () => focus(i) : () => { if (this.collection.selectSkin(item.id)) this.render() });
+        y += rowH; block(x, y, width, 1, C.line);
       });
-      text(
-        left + MODAL.padX,
-        top + h - 110,
-        `Открыто вех: ${done} / ${state.achievements.length}\nУрон, здоровье, скорость и награды не меняются.`,
-        11,
-        VISUAL_TEXT.host
-      );
-      contentBottom = top + h - 70;
+      y += 9; line('Оттенки меняют только «Нулевого».', 13, T.muted);
+    } else if (this.page === 'lab') {
+      line('Последние 7 дней · UTC', 16, T.ivory, true);
+      for (let i = 0; i < 7; i++) {
+        const day = new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10);
+        const active = state.recentVisitDays.includes(day);
+        const dx = x + width * (i + 0.5) / 7;
+        label(dx, y + 15, day.slice(-2), 14, active ? T.host : T.muted, active).setOrigin(0.5);
+        if (active) block(dx - 9, y + 29, 18, 3, C.host);
+      }
+      y += 43;
+      const c = this.collection.history;
+      if (!c.runs) line('Здесь пока нет завершённых забегов.', 14, T.muted);
+      const rows: [string, string][] = [
+        ['Дней подряд', fmtInt(state.visitStreak)], ['Собрано РНК', fmtInt(c.rnaCollected)],
+        ['Время в забегах', duration(c.survivalMs)], ['Завершено забегов', fmtInt(c.runs)],
+        ['Рекорд без урона', duration(c.noDamageMs)], ['Заражено клеток', fmtInt(c.hostCells)],
+        ['Элитных врагов побеждено', fmtInt(c.elites)]
+      ];
+      rows.forEach(([name, value]) => {
+        block(x, y, width, 1, C.line);
+        const t = label(right, y + 10, value, 14, T.host, true).setOrigin(1, 0);
+        if (t.width > width - 195) t.y += 23;
+        label(x, y + 10, name, 14);
+        y = t.y + t.height + 11;
+      });
+      y += 9; line('Здесь только статистика. Улучшения за РНК в лаборатории.', 14, T.muted);
+    } else {
+      const count = h < 650 ? 3 : 4;
+      const pages = collectionPageCount(goals.length, count);
+      const ready = clientFlags().skins.gallery;
+      if (this.offset === 0) {
+        if (ready) {
+          const next = SKIN_CATALOG.findIndex(t => !state.ownedSkinIds.includes(t.id));
+          const focusIndex = next < 0 ? 1 : next;
+          const t = SKIN_CATALOG[focusIndex];
+          block(left, start, w, 63, C.panelRaised);
+          orb(focusIndex, start + 31, 15);
+          label(x + 40, y, next < 0 ? 'Все оттенки открыты' : 'Следующий оттенок', 13, T.host, true);
+          label(x + 40, y + 20, next < 0 ? 'Выбрать оттенок' : t.title, 15, T.ivory, true, width - 61);
+          body.add(addUiIcon(s, right - 8, start + 31, 'chevron-right').setDisplaySize(16, 16));
+          hit('ofeliya-next-tone', t.title, x, start, width, 62, () => focus(focusIndex));
+          y = start + 73;
+        }
+        line('Уничтожено врагов: ' + fmtInt(state.killsTotal), 13, T.muted);
+      }
+      goals.slice(this.offset, this.offset + count).forEach(g => {
+        const i = SKIN_CATALOG.findIndex(skin => skin.earnedBy === g.id);
+        const first = y;
+        line(toTitleCase(g.title), 16, g.unlocked ? T.host : T.ivory, true);
+        line(g.description);
+        label(x, y, progress(g), 13, g.unlocked ? T.host : T.muted);
+        if (!g.unlocked && units(g) === fmtInt) label(right, y, 'Осталось: ' + fmtInt(g.threshold - g.progress), 13, T.muted).setOrigin(1, 0);
+        y += 25; bar(g);
+        if (i > 0 && ready) {
+          const name = SKIN_CATALOG[i].title;
+          line('Оттенок: ' + name + ' ›', 14, T.host, true);
+          hit('ofeliya-reward-' + g.id, name, x, first, width, y - first, () => focus(i));
+        }
+        y += 10;
+      });
+      if (pages > 1) {
+        pin();
+        end -= 52;
+        const cy = end + 26;
+        for (const d of [-1, 1]) {
+          const back = d === -1, dx = back ? x : right - 60, off = this.offset + d * count;
+          const ok = off >= 0 && off < goals.length;
+          hit('ofeliya-collection-' + (back ? 'prev' : 'next'), back ? 'Назад' : 'Далее', dx, cy - 22, 60, 44, ok ? () => {
+            this.offset = off; this.render();
+          } : undefined);
+          root.add(addUiIcon(s, dx + 30, cy, back ? 'chevron-left' : 'chevron-right').setDisplaySize(20, 20).setAlpha(ok ? 1 : 0.35));
+        }
+        label(cx, cy, `${1 + this.offset / count} / ${pages}`, 14).setOrigin(0.5);
+      }
     }
-
-    const dockBodyTop = frame.dockTop - MODAL.dockHeight / 2;
-    const viewportBottom = hasPaginator ? dockBodyTop - 60 : dockBodyTop - 8;
-    this.viewport = new ScrollViewport(s, {
-      parent: this.root,
-      content: contentBody,
-      bounds: {
-        x: left + 8,
-        y: y0 - 4,
-        width: w - 16,
-        height: Math.max(44, viewportBottom - y0 + 4),
-      },
-      contentHeight: contentBottom,
-      name: 'ofeliya-collection',
-      keyboard: this.keyboard,
-      escape: () => { this.destroy(); return true; },
-    });
-    this.viewport.setFocusTargets(focusTargets);
-    textParent = this.root;
-    controlParent = this.root;
-
-    // ---- Pagination --------------------------------------------------------
-    if (hasPaginator) {
-      // The paginator is placed from the dock, not from the panel edge: its hit
-      // areas are 44px tall, so a fixed offset from the panel bottom pushed them
-      // into the dock row and the two controls competed for the same taps.
-      const dockTop = frame.dockTop - MODAL.dockHeight / 2;
-      const y = dockTop - 8 - 22;
-      button('ofeliya-collection-prev', left + MODAL.padX + 27, y, 54, 'НАЗАД', () => {
-        this.offset = Math.max(0, this.offset - pageSize);
-        this.render();
-      }, this.offset > 0, 'chevron-left');
-      text(W / 2, y, `${1 + Math.floor(this.offset / pageSize)} / ${pageCount}`, 11).setOrigin(0.5);
-      button('ofeliya-collection-next', left + w - MODAL.padX - 27, y, 54, 'ВПЕРЁД', () => {
-        this.offset += pageSize;
-        this.render();
-      }, this.offset + pageSize < total, 'chevron-right');
-    }
-
-    // ---- Internal dock -----------------------------------------------------
-    const dock = createMetaDock(s, this.root, {
-      x: W / 2,
-      y: frame.dockTop,
-      width: w - MODAL.padX * 2,
-      active: 'collection',
-      compact,
-      onSelect: (target) => {
-        if (target === 'collection') return;
-        this.destroy();
-        this.navigate(target);
-      },
-    });
-    dock.setActive('collection');
+    this.viewport = finish(y, end);
   }
 
   destroy(): void {
@@ -380,7 +224,6 @@ export class CollectionBoard {
     this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
     this.scene.tweens.killTweensOf(this.root);
     this.viewport?.destroy();
-    this.viewport = null;
     this.root.destroy();
     PlatformBridge.setBackHandler(null);
     this.dismissed();

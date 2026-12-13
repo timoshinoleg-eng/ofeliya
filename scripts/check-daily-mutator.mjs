@@ -110,9 +110,9 @@ try {
     compilerOptions: { target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const initialize = new Function('StageDirector', 'STAGES', 'RunCheckpoint', 'validateRunCheckpoint',
-    'getDifficultyProfile', 'readDifficultySelection', 'readDailyIntent', 'applyDailyMutator',
+    'getDifficultyProfile', 'readDifficultySelection', 'readDailyIntent', 'applyDailyMutator', 'takeMissionStart',
     `${compiledInitialization}\nreturn initialize;`)(class {}, [], { clear() {} }, () => null,
-    () => STANDARD_DIFFICULTY, () => 'standard', (registry) => registry.get('dailyIntent') ?? null, applyDailyMutator);
+    () => STANDARD_DIFFICULTY, () => 'standard', (registry) => registry.get('dailyIntent') ?? null, applyDailyMutator, () => null);
   const registryValues = new Map([
     ['dailyIntent', { runId: 'daily-test' }], ['dailyTicket', { dateKey: '2026-10-12' }],
   ]);
@@ -156,7 +156,7 @@ try {
   const sparseLethal = DAILY_MUTATORS.find((m) => m.id === 'sparse-lethal');
   assert(sparseLethal, 'the sparse-lethal mutator is gone');
   assert(
-    sparseLethal.title === 'МУТАТОР ДНЯ · РЕЖЕ, НО КРЕПКИЕ',
+    sparseLethal.title === 'МУТАТОР ДНЯ · МЕНЬШЕ, НО СИЛЬНЕЕ',
     `the sparse-lethal title drifted: ${sparseLethal.title}`
   );
   assert(

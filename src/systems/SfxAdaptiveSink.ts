@@ -1,4 +1,4 @@
-import { Sfx } from './Sfx';
+import { MISSION_BED, Sfx } from './Sfx';
 import type {
   AdaptiveAudioSink,
   AdaptiveCueKind,
@@ -13,8 +13,10 @@ import type {
  * unit-testable with a fake sink in plain Node.
  */
 export class SfxAdaptiveSink implements AdaptiveAudioSink {
+  constructor(private readonly short = false) {}
+
   bedStart(bedIndex: number): void {
-    Sfx.startBed(bedIndex);
+    Sfx.startBed(this.short ? MISSION_BED : bedIndex);
   }
 
   bedStop(): void {

@@ -1,5 +1,7 @@
 import { CollectionBoard } from '../ui/CollectionBoard';
 import { clientCollection, clientFlags } from '../systems/ClientExperience';
+import { MISSION_MENU, MISSION_START, MISSIONS_PREVIEW } from '../game/missions/ShortMissionRun';
+import { showMissionCatalog } from '../game/missions/ShortMissionPanel';
 import { QuestBoard } from '../ui/QuestBoard';
 import Phaser from 'phaser';
 import { artScale } from '../game/ArtMetrics';
@@ -7,13 +9,11 @@ import { parseChallengePayload } from '../game/Challenge';
 import { parseDuelStartPayload, type DuelChallengeSnapshot } from '../game/Duel';
 import { getCollab, parseCollabStartPayload } from '../game/shop/collabs';
 import { COLORS, FONT, UI_FONT, UI_TEXT, fmtTime } from '../game/config';
-import { CODEX_COPY, MENU_COPY, META_COPY, masteryModeLine, platformLabel } from '../game/UiCopy';
+import { MENU_COPY, platformLabel } from '../game/UiCopy';
+import { showCodexBoard, codexCount } from '../ui/CodexBoard';
 import { fmtInt, joinSegments, toTitleCase } from '../game/UiFormat';
 import { IDENTITY } from '../game/identity';
-import { masteryTracks } from '../game/RunIdentity';
-import { LEGENDARIES } from '../game/LegendarySystem';
 import { STAGES } from '../game/StageDefinitions';
-import { EVOLUTION_NAMES, type EvolutionId } from '../game/UpgradeSystem';
 import {
   controlModeCompactDescription,
   controlModeCompactLabel,
@@ -43,10 +43,12 @@ import { showSkinGallery } from '../ui/SkinGallery';
 import { showLegalOverlay } from '../legal/LegalOverlay';
 import { SocialHub } from '../ui/SocialHub';
 import { MenuKeyboard } from '../ui/MenuKeyboard';
+import { bindMenuTap } from '../ui/MenuTap';
+import { confirmInviteReplacement } from '../ui/InviteReplacement';
 import { BORDER, PANEL, ROLE } from '../ui/tokens';
 import { CTA } from '../ui/cta';
 import { computeMenuLayout, MIN_TOUCH } from '../ui/menuLayout';
-import { createMetaDock, createModalFrame, type MetaDockTarget } from '../ui/modal';
+import type { MetaDockTarget } from '../ui/modal';
 import { VISUAL, VISUAL_TEXT } from '../ui/visualTokens';
 import { createSpecimenSurface, drawSpecimenSurface } from '../ui/specimenSurface';
 import { FOUNDER_BADGE_LABEL, hasFounderBadge } from '../ui/FounderBadge';
@@ -55,30 +57,19 @@ import { RELEASE_SHORT } from '../release';
 import { SaveSystem } from '../systems/SaveSystem';
 import { fetchServerProfile } from '../systems/ProfileClient';
 import { RunCheckpoint } from '../systems/RunCheckpoint';
-import { Sfx } from '../systems/Sfx';
+import { MENU_BED, Sfx } from '../systems/Sfx';
 import { prefersReducedMotion } from '../systems/MotionPreferences';
 import { StartupTrace } from '../systems/StartupTrace';
 import { VideoInterstitial } from '../systems/VideoInterstitial';
 import { loadDuelChallenge, trackDuelEvent } from '../systems/DuelClient';
 import { trackProductEvent } from '../systems/AnalyticsClient';
 
-/** The number of records the codex counts. */
-const CODEX_RECORD_TOTAL = CODEX_COPY.recordTotal;
-/** The explanation under the critical mutations header. */
-const CODEX_SYNERGY_SUB = CODEX_COPY.synergySub;
-/** The titles of the three locked synergies. */
-const CODEX_SYNERGY_TITLES = CODEX_COPY.synergyTitles;
-/** The recipe of every locked synergy. */
-const CODEX_SYNERGY_RECIPES = CODEX_COPY.synergyRecipes;
-/** The state of a branch that is fully discovered. */
-const CODEX_BRANCH_COMPLETE = CODEX_COPY.branchComplete;
-
 export class MenuScene extends Phaser.Scene {
   private collectionBoard: CollectionBoard | null = null;
   private questBoard: QuestBoard | null = null;
   private codexOverlay: Phaser.GameObjects.Container | null = null;
   private socialHub: SocialHub | null = null;
-  private labPanel: { close: () => void } | null = null;
+  private labPanel: ReturnType<typeof showLabPanel> = null;
   private skinGallery: { close: () => void } | null = null;
   private keyboard: MenuKeyboard | null = null;
   private founderBadge: Phaser.GameObjects.Container | null = null;
@@ -120,8 +111,8 @@ export class MenuScene extends Phaser.Scene {
     const displayName = PlatformBridge.getDisplayName();
     const recordParts: string[] = [];
     if (displayName) recordParts.push(`Носитель: ${displayName}`);
-    if (save.bestSurvivalMs > 0) recordParts.push(`Рекорд: ${fmtTime(save.bestSurvivalMs)}`);
-    if (save.bestKills > 0) recordParts.push(`Уничтожено: ${fmtInt(save.bestKills)}`);
+    if (save.bestSurvivalMs > 0) recordParts.push(`Рекорд выживания: ${fmtTime(save.bestSurvivalMs)}`);
+    if (save.bestKills > 0) recordParts.push(`Рекорд за забег: уничтожено ${fmtInt(save.bestKills)}`);
     const recordText = recordParts.join(' · ');
     this.codexOverlay = null;
     this.socialHub = null;
@@ -140,10 +131,10 @@ export class MenuScene extends Phaser.Scene {
         if (this.questBoard) { this.questBoard.destroy(); return true; }
         if (this.socialHub) { this.socialHub.destroy(); return true; }
         if (this.codexOverlay) {
-          this.codexOverlay.getByName('ofeliya-modal-close-hit')?.emit('pointerup');
+          this.codexOverlay.emit('dismiss');
           return true;
         }
-        if (this.labPanel) { this.labPanel.close(); return true; }
+        if (this.labPanel) { this.labPanel.back(); return true; }
         if (this.skinGallery) { this.skinGallery.close(); return true; }
         return false;
       },
@@ -153,10 +144,13 @@ export class MenuScene extends Phaser.Scene {
     const startParam = PlatformBridge.getStartParam();
     const incomingDuelId = parseDuelStartPayload(startParam);
     const incomingChallenge = incomingDuelId ? null : parseChallengePayload(startParam);
-    const resumeCheckpoint = incomingDuelId || incomingChallenge ? null : RunCheckpoint.load();
+    const resumeCheckpoint = RunCheckpoint.load();
+    const offerMissions = MISSIONS_PREVIEW && !incomingDuelId && !incomingChallenge;
+    let catalogOpen = false;
     let incomingDuel: DuelChallengeSnapshot | null = null;
     let duelLoading = incomingDuelId !== null;
     let duelUnavailable = false;
+    const hasInvite = () => Boolean(incomingChallenge || incomingDuel);
     let selectedDifficulty = incomingDuelId || incomingChallenge ? 'standard' : readDifficultySelection();
     let selectedControlMode: ControlMode = readControlMode();
     this.registry.set('difficultyId', selectedDifficulty);
@@ -404,11 +398,11 @@ export class MenuScene extends Phaser.Scene {
         .setDepth(5);
       const target = incomingChallenge
         ? incomingChallenge.objective === 'boss1-clear'
-          ? `Подави ИММУННОГО ПРАЙМА быстрее ${fmtTime(incomingChallenge.timeMs)}`
+          ? `Победи ИММУННОГО ПРАЙМА быстрее ${fmtTime(incomingChallenge.timeMs)}`
           : incomingChallenge.objective === 'campaign-clear'
             ? `Заверши кампанию быстрее ${fmtTime(incomingChallenge.timeMs)}`
             : `Продержись дольше ${fmtTime(incomingChallenge.timeMs)}`
-        : 'Получаю условия дуэли…';
+        : 'Загрузка условий дуэли…';
       challengeTargetText = this.add
         .text(W / 2, challengeY + 2, target, {
           fontFamily: FONT,
@@ -423,7 +417,7 @@ export class MenuScene extends Phaser.Scene {
         .setDepth(5);
       const detail = incomingChallenge
         ? `уничтожено ${incomingChallenge.kills} · заражено ${incomingChallenge.hostCellsInfected} · мутация ${incomingChallenge.level}`
-        : 'СТАНДАРТ · управление и случайность фиксированы';
+        : 'СТАНДАРТ · одинаковые условия и управление';
       challengeDetailText = this.add
         .text(W / 2, challengeY + challengeH / 2 - 9, detail, {
           fontFamily: UI_FONT,
@@ -535,7 +529,7 @@ export class MenuScene extends Phaser.Scene {
 
     // A saved run dims the two run-configuration cards: they configure the next
     // run and must never look like they change the run that is going on.
-    const dimmed = Boolean(resumeCheckpoint);
+    const dimmed = Boolean(resumeCheckpoint && !incomingChallenge);
     const cardAlpha = dimmed ? 0.6 : 1;
     const hoverAlpha = dimmed ? 0.72 : 1;
     const applyCardDim = (card: typeof difficultyCard): void => {
@@ -566,9 +560,12 @@ export class MenuScene extends Phaser.Scene {
       // fact takes its place when it does not. The readability floor of the
       // description is never lowered to make it fit.
       const difficultyHint =
-        profile.id === 'strained' ? 'сложнее' : profile.id === 'easy' ? 'спокойнее' : 'базовый';
+        profile.id === 'strained' ? 'сложнее' : profile.id === 'easy' ? 'спокойнее' : 'обычный';
       if (challengeLocked) {
-        difficultyCard.desc.setText(duelLocked ? 'фиксировано дуэлью' : 'фиксировано вызовом');
+        difficultyCard.desc.setText(duelLocked ? 'по условиям дуэли' : 'по условиям вызова');
+        if (resumeCheckpoint && difficultyCard.desc.getBounds().bottom > cardY + cardH / 2) {
+          difficultyCard.desc.setText(duelLocked ? 'для дуэли' : 'для вызова');
+        }
       } else if (resumeCheckpoint) {
         difficultyCard.desc.setText(MENU_COPY.nextRunHint);
       } else {
@@ -619,10 +616,10 @@ export class MenuScene extends Phaser.Scene {
       // same difference as the full description.
       const controlHint = controlModeTinyHint(selectedControlMode);
       if (duelLoading) {
-        controlCard.desc.setText('фиксировано');
+        controlCard.desc.setText('по условиям дуэли');
       } else if (duelFixed) {
-        controlCard.desc.setText('задано вызовом');
-      } else if (resumeCheckpoint) {
+        controlCard.desc.setText('по условиям вызова');
+      } else if (resumeCheckpoint && !incomingChallenge) {
         controlCard.desc.setText(MENU_COPY.nextRunHint);
       } else {
         controlCard.desc.setText(
@@ -714,11 +711,15 @@ export class MenuScene extends Phaser.Scene {
     renderStartLabel();
 
     const renderRunConfiguration = () => {
-      if (incomingDuel) {
-        startButtonCaption.setText(`тот же забег · быстрее ${fmtTime(incomingDuel.targetTimeMs)}`);
+      if (offerMissions) {
+        startButtonCaption.setText(resumeCheckpoint ? 'Продолжить' : 'Два босса');
         return;
       }
-      if (resumeCheckpoint) {
+      if (incomingDuel) {
+        startButtonCaption.setText(`пройди быстрее ${fmtTime(incomingDuel.targetTimeMs)}`);
+        return;
+      }
+      if (resumeCheckpoint && !hasInvite() && !duelLoading) {
         const resumeStage =
           STAGES.find((stage) => stage.id === resumeCheckpoint.director.stageId) ?? STAGES[0];
         // The caption names the run that will be resumed. The configuration
@@ -741,6 +742,30 @@ export class MenuScene extends Phaser.Scene {
     renderRunConfiguration();
 
     let freshRunStarting = false;
+    // Start on a completed menu gesture, after the mute and start buttons have run.
+    const music = (pointer?: Phaser.Input.Pointer) => {
+      // Phaser also emits pointerup on touchcancel; wait for a real gesture.
+      if (pointer?.wasCanceled || document.hidden || freshRunStarting) return;
+      this.input.off('pointerup', music);
+      Sfx.startBed(MENU_BED);
+    };
+    this.input.on('pointerup', music);
+    this.input.keyboard?.once('keydown', music);
+    const visibility = () => Sfx.setSuspended(document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    const resumeSavedRun = () => {
+      if (!resumeCheckpoint || freshRunStarting || duelLoading) return;
+      freshRunStarting = true;
+      clearDailyIntent(this.registry);
+      // An invited seed, social target and duel must never attach to a resumed game.
+      this.registry.set('challengeTarget', null);
+      this.registry.set('duelChallenge', null);
+      this.registry.remove('runSeedOverride');
+      this.registry.set('difficultyId', resumeCheckpoint.difficultyId);
+      this.registry.set('controlMode', resumeCheckpoint.controlMode);
+      this.registry.set('runCheckpointResume', resumeCheckpoint);
+      this.scene.start('Game');
+    };
     const launchFreshRun = () => {
       if (!freshRunStarting) freshRunStarting = true;
       clearDailyIntent(this.registry);
@@ -768,6 +793,7 @@ export class MenuScene extends Phaser.Scene {
         launched = true;
         launchFreshRun();
       };
+      Sfx.stopMusic();
       const playing = VideoInterstitial.play('startIntro', {
         onComplete: launchOnce,
         onFail: launchOnce,
@@ -783,34 +809,70 @@ export class MenuScene extends Phaser.Scene {
     const activateStart = () => {
       Sfx.play('click');
       PlatformBridge.haptic('medium');
-      if (duelLoading) return;
-      if (resumeCheckpoint) {
-        clearDailyIntent(this.registry);
-        this.registry.set('difficultyId', resumeCheckpoint.difficultyId);
-        this.registry.set('controlMode', resumeCheckpoint.controlMode);
-        this.registry.set('runCheckpointResume', resumeCheckpoint);
-        this.scene.start('Game');
-        return;
-      }
-      startFreshRun();
+      if (duelLoading || freshRunStarting) return;
+      if (!resumeCheckpoint) return startFreshRun();
+      if (!hasInvite()) return resumeSavedRun();
+      const save = resumeCheckpoint.runState;
+      const stage = STAGES.find(item => item.id === save.stage.id);
+      confirmInviteReplacement(this, keyboard, layout.ctaY,
+        joinSegments([toTitleCase(stage?.name ?? ''), fmtTime(save.run.timeMs), `Уровень ${save.stage.level}`]),
+        startFreshRun);
     };
-    btnBg.on('pointerup', activateStart);
+    const canChooseRun = () => !duelLoading && !freshRunStarting;
+    bindMenuTap(btnBg, activateStart, canChooseRun);
     keyboard.add(btnBg, () => startButtonText.text, activateStart);
     btnBg.on('pointerover', () => btnBg.setFillStyle(CTA.fillHover, 1));
     btnBg.on('pointerout', () => btnBg.setFillStyle(CTA.fill, 0.97));
     btnBg.on('pointerdown', () => btnBg.setFillStyle(CTA.fillPressed, 1));
 
+    if (offerMissions) {
+      const offset = layout.ctaWidth / 4;
+      const left = W / 2 - offset, right = W / 2 + offset;
+      btnBg.setX(left).setScale(0.48, 1);
+      startButtonText.setX(left).setFontSize(14).setText('Кампания');
+      startButtonCaption.setX(left).setFontSize(11);
+      const hit = this.add.rectangle(right, layout.ctaY, layout.ctaWidth * 0.48, layout.ctaHeight, VISUAL.panelRaised)
+        .setDepth(5).setName('mission-catalog').setInteractive({ useHandCursor: true })
+        .setStrokeStyle(2, VISUAL.host);
+      for (const [value, dy, size] of [['Миссии', -9, 14], ['до 4 мин', 10, 11]] as const) {
+        this.add.text(right, layout.ctaY + dy, value, {
+          fontFamily: FONT, fontStyle: 'bold', fontSize: size + 'px', color: '#f0eadb',
+        }).setOrigin(0.5).setDepth(6).setResolution(2);
+      }
+      const openCatalog = () => {
+        if (catalogOpen || freshRunStarting) return;
+        catalogOpen = true;
+        const retry = this.registry.get(MISSION_MENU);
+        this.registry.remove(MISSION_MENU);
+        showMissionCatalog(this, keyboard, request => {
+          if (freshRunStarting) return;
+          freshRunStarting = true;
+          clearDailyIntent(this.registry);
+          this.registry.remove('runCheckpointResume');
+          this.registry.set('duelChallenge', null);
+          this.registry.set('controlMode', selectedControlMode);
+          this.registry.set(MISSION_START, request);
+          this.scene.start('Game');
+        }, () => { catalogOpen = false; }, retry);
+      };
+      bindMenuTap(hit, openCatalog, canChooseRun);
+      keyboard.add(hit, () => 'Миссии, до 4 минут', openCatalog);
+      if (this.registry.get(MISSION_MENU)) openCatalog();
+    }
+
+    let renderSecondary: (() => void) | undefined;
     if (incomingDuelId) {
       void loadDuelChallenge(incomingDuelId).then((challenge) => {
-        if (!this.sys.isActive()) return;
+        if (profileLoadGeneration !== this.profileLoadGeneration || !this.sys.isActive()) return;
         duelLoading = false;
         if (!challenge) {
           duelUnavailable = true;
           this.registry.set('duelChallenge', null);
           challengeHeadline?.setText('ДУЭЛЬ НЕДОСТУПНА').setColor('#ff9b66');
-          challengeTargetText?.setText('Ссылка истекла или вызов больше не существует');
-          challengeDetailText?.setText('можно начать обычный забег · сложность СТАНДАРТ');
-          startButtonText.setText('НАЧАТЬ ОБЫЧНЫЙ ЗАБЕГ');
+          challengeTargetText?.setText('Ссылка устарела или нет связи');
+          challengeDetailText?.setText(resumeCheckpoint ? 'Можно продолжить свой забег' : 'Можно начать обычный забег');
+          startButtonText.setText(resumeCheckpoint ? MENU_COPY.resume : 'НАЧАТЬ ОБЫЧНЫЙ ЗАБЕГ');
+          renderSecondary?.();
           renderDifficulty();
           renderControlMode();
           renderRunConfiguration();
@@ -818,17 +880,18 @@ export class MenuScene extends Phaser.Scene {
         }
 
         incomingDuel = challenge;
+        renderSecondary?.();
         selectedDifficulty = 'standard';
         selectedControlMode = challenge.controlMode;
         this.registry.set('duelChallenge', challenge);
         this.registry.set('difficultyId', 'standard');
         this.registry.set('controlMode', challenge.controlMode);
-        challengeHeadline?.setText('ФИКСИРОВАННАЯ ДУЭЛЬ').setColor('#ffe066');
-        challengeTargetText?.setText(`Заверши ту же кампанию быстрее ${fmtTime(challenge.targetTimeMs)}`);
+        challengeHeadline?.setText('ЛИЧНАЯ ДУЭЛЬ').setColor('#ffe066');
+        challengeTargetText?.setText(`Пройди кампанию быстрее ${fmtTime(challenge.targetTimeMs)}`);
         // The duel is a head-to-head on one fixed seed. The line says what it
         // is; it never promises a reward and never uses a ranking disclaimer.
         challengeDetailText?.setText(
-          `тот же забег · ${controlModeLabel(challenge.controlMode)} · личная дуэль`
+          `Те же условия · ${controlModeLabel(challenge.controlMode)}`
         );
         startButtonText.setText('ПРИНЯТЬ ДУЭЛЬ');
         renderDifficulty();
@@ -847,8 +910,8 @@ export class MenuScene extends Phaser.Scene {
         .setDepth(7)
         .setName('ofeliya-menu-new-run')
         .setInteractive({ useHandCursor: true });
-      this.add
-        .text(W / 2, layout.secondaryY, MENU_COPY.newRun, {
+      const secondary = this.add
+        .text(W / 2, layout.secondaryY, '', {
           fontFamily: FONT,
           fontSize: layout.compact ? '11px' : '12px',
           fontStyle: 'bold',
@@ -858,13 +921,22 @@ export class MenuScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setResolution(2)
         .setDepth(8);
-      const activateNewRun = () => {
+      // Do not expose a button that might change from Resume to Replace
+      // under a held finger when a pending duel request resolves.
+      renderSecondary = () => {
+        secondary.setText(hasInvite() ? MENU_COPY.resume : MENU_COPY.newRun).setVisible(!duelLoading);
+        newRunHit.setVisible(!duelLoading);
+      };
+      renderSecondary();
+      const activateSecondary = () => {
         Sfx.play('click');
         PlatformBridge.haptic('medium');
-        startFreshRun();
+        if (hasInvite()) resumeSavedRun();
+        else startFreshRun();
       };
-      newRunHit.on('pointerup', activateNewRun);
-      keyboard.add(newRunHit, () => MENU_COPY.newRun, activateNewRun);
+      // A pointer released on a newly revealed New Run target must not discard a save.
+      bindMenuTap(newRunHit, activateSecondary, canChooseRun);
+      keyboard.add(newRunHit, () => secondary.text, activateSecondary);
     }
     // ---- Navigation grid --------------------------------------------------
     // The six meta destinations are a 3x2 grid. A third row was measured first
@@ -882,8 +954,7 @@ export class MenuScene extends Phaser.Scene {
     const gridCols = 3;
     const cellW = (gridW - colGap * (gridCols - 1)) / gridCols;
     const gridLeft = W / 2 - gridW / 2;
-    const codexSave = SaveSystem.get();
-    const codexFound = codexSave.evolutionsSeen.length + codexSave.legendarySeen.length;
+    const codexFound = codexCount();
     const navItems: Array<{ name: string; label: string; badge?: string; onTap: () => void }> = [
       { name: 'ofeliya-menu-nav-rating', label: MENU_COPY.rating, onTap: () => this.showSocialHub() },
       { name: 'ofeliya-menu-nav-tasks', label: MENU_COPY.tasks, onTap: () => this.showQuestBoard() },
@@ -1138,6 +1209,9 @@ export class MenuScene extends Phaser.Scene {
 
     this.scale.on('resize', this.onResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      document.removeEventListener('visibilitychange', visibility);
+      Sfx.stopMusic();
+      Sfx.setSuspended(false);
       this.scale.off('resize', this.onResize, this);
       this.collectionBoard?.destroy();this.collectionBoard=null;
       this.questBoard?.destroy();
@@ -1167,7 +1241,7 @@ export class MenuScene extends Phaser.Scene {
     // with ✕ only dismisses it for this entry.
     if (FeatureFlags.get('retention.quests') && getDailyStatus().canClaim) {
       this.time.delayedCall(900, () => {
-        if (!this.scene.isActive()) return;
+        if (!this.scene.isActive() || catalogOpen) return;
         showDailyModal(
           this,
           (streak, rewardRna) => {
@@ -1230,7 +1304,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Open one of the three meta surfaces.
+   * Open an Atlas surface or daily tasks.
    *
    * The surfaces replace each other: a dock inside one of them opens the next,
    * so the player never has to close a modal before opening another one.
@@ -1238,6 +1312,8 @@ export class MenuScene extends Phaser.Scene {
   private openMetaSurface(target: MetaDockTarget): void {
     if (target === 'tasks') this.showQuestBoard();
     else if (target === 'codex') this.showCodex();
+    else if (target === 'lab') this.showLab();
+    else if (target === 'strains') this.showSkins();
     else this.showCollectionBoard();
   }
 
@@ -1250,14 +1326,14 @@ export class MenuScene extends Phaser.Scene {
     );
   }
 
-  private showCollectionBoard(): void {
+  private showCollectionBoard(tones = false): void {
     if (this.collectionBoard || this.codexOverlay || this.socialHub || this.questBoard) return;
     if (!clientFlags().collection.enabled) return;
     this.collectionBoard = new CollectionBoard(
       this,
       () => { this.collectionBoard = null; },
       (target) => this.openMetaSurface(target),
-      this.keyboard ?? undefined
+      this.keyboard ?? undefined, tones
     );
   }
 
@@ -1269,7 +1345,7 @@ export class MenuScene extends Phaser.Scene {
   private showLab(): void {
     if (this.labPanel || this.codexOverlay || this.socialHub || this.questBoard || this.collectionBoard || this.skinGallery) return;
     if (!FeatureFlags.get('economy.lab')) return;
-    this.labPanel = showLabPanel(this, () => { this.labPanel = null; });
+    this.labPanel = showLabPanel(this, () => { this.labPanel = null; }, target => this.openMetaSurface(target), this.keyboard ?? undefined);
   }
 
   /**
@@ -1280,274 +1356,14 @@ export class MenuScene extends Phaser.Scene {
   private showSkins(): void {
     if (this.skinGallery || this.codexOverlay || this.socialHub || this.questBoard || this.collectionBoard || this.labPanel) return;
     if (!FeatureFlags.get('skins.gallery')) return;
-    this.skinGallery = showSkinGallery(this, () => { this.skinGallery = null; }, this.keyboard ?? undefined);
+    this.skinGallery = showSkinGallery(this, () => { this.skinGallery = null; }, this.keyboard ?? undefined,
+      target => this.openMetaSurface(target), () => this.showCollectionBoard(true));
   }
 
   private showCodex(): void {
-    if (this.codexOverlay || this.socialHub || this.questBoard || this.collectionBoard) return;
-
-    const W = this.scale.width;
-    const H = this.scale.height;
-    const compact = H < 650;
-    const save = SaveSystem.get();
-    const overlay = this.add.container(0, 0).setDepth(40).setName('ofeliya-codex');
-    this.codexOverlay = overlay;
-
-    const panelW = Math.min(W - 22, 400);
-    const panelH = Math.min(H - 34, 650);
-    const dismiss = () => {
-      if (this.codexOverlay !== overlay) return;
-      PlatformBridge.setBackHandler(null);
-      overlay.destroy();
-      this.codexOverlay = null;
-    };
-    // The same modal frame as the other meta surfaces: centered title, a top-right
-    // close control with a real hit area, and no second close button at the bottom.
-    const frame = createModalFrame(this, overlay, {
-      x: W / 2,
-      y: H / 2,
-      width: panelW,
-      height: panelH,
-      title: META_COPY.codex,
-      compact,
-      withDock: true,
-      onClose: dismiss,
-    });
-
-    const top = H / 2 - panelH / 2;
-    const left = W / 2 - panelW / 2;
-
-    const discovered = save.evolutionsSeen.length + save.legendarySeen.length;
-    overlay.add(
-      this.add
-        .text(W / 2, top + 50, META_COPY.codexSubtitle(discovered, CODEX_RECORD_TOTAL, save.runs), {
-          fontFamily: UI_FONT,
-          fontSize: compact ? '11px' : '13px',
-          fontStyle: '700',
-          color: VISUAL_TEXT.host,
-        })
-        .setOrigin(0.5)
-        .setResolution(2)
-    );
-
-
-    const body = this.add.container(0, 0);
-    overlay.add(body);
-
-    type CodexPage = 'synergies' | 'legendary' | 'mastery';
-    let page: CodexPage = 'synergies';
-    const tabs: Array<{
-      id: CodexPage;
-      label: string;
-      x: number;
-      text: Phaser.GameObjects.Text;
-      underline: Phaser.GameObjects.Rectangle;
-    }> = [];
-    const tabY = top + 82;
-    const tabDefs: Array<[CodexPage, string, number]> = [
-      ['synergies', 'СИНЕРГИИ', W / 2 - 104],
-      ['legendary', 'ЛЕГЕНДАРНЫЕ', W / 2],
-      ['mastery', 'МАСТЕРСТВО', W / 2 + 104],
-    ];
-
-    const render = () => {
-      body.removeAll(true);
-      for (const tab of tabs) {
-        const active = tab.id === page;
-        tab.text.setColor(active ? VISUAL_TEXT.warning : VISUAL_TEXT.muted);
-        tab.text.setAlpha(active ? 1 : 0.95);
-        tab.underline.setVisible(active);
-      }
-
-      const bodyTop = top + 116;
-      const addText = (
-        x: number,
-        y: number,
-        value: string,
-        size: number = compact ? 12 : 14,
-        color: string = VISUAL_TEXT.ivory,
-        width: number = panelW - 42,
-        align: 'left' | 'center' = 'left'
-      ) => {
-        const text = this.add
-          .text(x, y, value, {
-            fontFamily: UI_FONT,
-            fontSize: `${size}px`,
-            color,
-            align,
-            lineSpacing: 4,
-            wordWrap: { width },
-          })
-          .setOrigin(align === 'center' ? 0.5 : 0, 0)
-          .setResolution(2);
-        body.add(text);
-        return text;
-      };
-
-      if (page === 'synergies') {
-        addText(W / 2, bodyTop, 'КРИТИЧЕСКИЕ МУТАЦИИ', compact ? 13 : 15, VISUAL_TEXT.warning, panelW - 42, 'center');
-        addText(
-          W / 2,
-          bodyTop + (compact ? 18 : 22),
-          CODEX_SYNERGY_SUB,
-          // The section note is body text: it must clear the readability floor
-          // of the repository on every viewport.
-          compact ? 11 : 13,
-          VISUAL_TEXT.muted,
-          panelW - 42,
-          'center'
-        );
-        const evolutionIds: EvolutionId[] = ['prism', 'halo', 'singularity'];
-        evolutionIds.forEach((id, index) => {
-          const found = save.evolutionsSeen.includes(id);
-          const y = bodyTop + (compact ? 40 : 54) + index * (compact ? 76 : 86);
-          const row = createSpecimenSurface(
-            this, W / 2, y + (compact ? 24 : 28), panelW - 34, compact ? 62 : 72,
-            { fill: VISUAL.panelRaised, accent: found ? VISUAL.warning : VISUAL.line, detail: 'quiet' },
-          );
-          body.add(row);
-          // A locked synergy names its own recipe: three identical "not open"
-          // cards told the player nothing.
-          addText(
-            left + 28,
-            y,
-            found ? `◆  ${EVOLUTION_NAMES[id]}` : `◇  ${CODEX_SYNERGY_TITLES[index]}`,
-            compact ? 13 : 15,
-            found ? VISUAL_TEXT.warning : VISUAL_TEXT.muted
-          );
-          addText(
-            left + 49,
-            y + 22,
-            found
-              ? 'Критическая форма зарегистрирована в КОДЕКСЕ.'
-              : CODEX_SYNERGY_RECIPES[index],
-            compact ? 12 : 13,
-            VISUAL_TEXT.muted,
-            panelW - 76
-          );
-        });
-      } else if (page === 'legendary') {
-        addText(W / 2, bodyTop, 'ЛЕГЕНДАРНЫЕ ИЗМЕНЕНИЯ ПРАВИЛ', compact ? 12 : 15, VISUAL_TEXT.warning, panelW - 42, 'center');
-        LEGENDARIES.forEach((def, index) => {
-          const found = save.legendarySeen.includes(def.id);
-          const y = bodyTop + 32 + index * (compact ? 46 : 51);
-          body.add(createSpecimenSurface(this, W / 2, y + (compact ? 16 : 18), panelW - 34, compact ? 44 : 49, {
-            fill: VISUAL.panelRaised, accent: found ? VISUAL.warning : VISUAL.line, detail: 'quiet',
-          }));
-          addText(
-            left + 28,
-            y,
-            `${found ? '◆' : '◇'}  ${found ? def.title : '???'}`,
-            compact ? 12 : 14,
-            found ? VISUAL_TEXT.warning : VISUAL_TEXT.muted,
-            panelW - 54
-          );
-          if (found) {
-            addText(
-              left + 49,
-              y + 18,
-              def.effect,
-              compact ? 11 : 13,
-              VISUAL_TEXT.ivory,
-              panelW - 78
-            ).setFontStyle('600');
-          }
-        });
-      } else {
-        const standardBest = save.bestCampaignClearMs > 0 ? fmtTime(save.bestCampaignClearMs) : null;
-        const strainedBest =
-          save.bestStrainedCampaignClearMs > 0 ? fmtTime(save.bestStrainedCampaignClearMs) : null;
-        addText(W / 2, bodyTop, META_COPY.mastery, compact ? 13 : 15, VISUAL_TEXT.warning, panelW - 42, 'center');
-        const standardRow = createSpecimenSurface(this, W / 2, bodyTop + 50, panelW - 34, 40, {
-          fill: VISUAL.panelRaised, accent: save.standardCampaignClears > 0 ? VISUAL.immune : VISUAL.line, detail: 'quiet',
-        });
-        const strainedRow = createSpecimenSurface(this, W / 2, bodyTop + 92, panelW - 34, 40, {
-          fill: VISUAL.panelRaised, accent: save.strainedCampaignClears > 0 ? VISUAL.warning : VISUAL.line, detail: 'quiet',
-        });
-        body.add([standardRow, strainedRow]);
-        addText(
-          left + 28,
-          bodyTop + 39,
-          masteryModeLine('Стандарт', save.standardCampaignClears, standardBest),
-          compact ? 12 : 13,
-          save.standardCampaignClears > 0 ? VISUAL_TEXT.immune : VISUAL_TEXT.muted
-        );
-        addText(
-          left + 28,
-          bodyTop + 81,
-          masteryModeLine('Напряжение', save.strainedCampaignClears, strainedBest),
-          compact ? 12 : 13,
-          save.strainedCampaignClears > 0 ? VISUAL_TEXT.warning : VISUAL_TEXT.muted
-        );
-        addText(
-          left + 28,
-          bodyTop + 130,
-          'ВЕТКИ ШТАММА',
-          compact ? 12 : 14,
-          VISUAL_TEXT.ivory
-        ).setFontStyle('700');
-        const tracks = masteryTracks({
-          evolutionsSeen: save.evolutionsSeen,
-          legendarySeen: save.legendarySeen,
-        });
-        tracks.forEach((track, index) => {
-          const y = bodyTop + 154 + index * (compact ? 42 : 46);
-          // One line per branch: the state is always spelled out in words, and
-          // the next step never is a bare imperative.
-          const state = track.complete ? CODEX_BRANCH_COMPLETE : track.nextGoal;
-          addText(
-            left + 28,
-            y,
-            `${track.complete ? '◆' : '◇'} ${track.label} · ${track.progress}/${track.max} — ${state}`,
-            compact ? 11 : 13,
-            track.complete ? VISUAL_TEXT.host : VISUAL_TEXT.ivory,
-            panelW - 56
-          ).setFontStyle('700');
-        });
-      }
-    };
-
-    for (const [id, label, x] of tabDefs) {
-      const tabText = this.add
-        .text(x, tabY, label, {
-          fontFamily: FONT,
-          fontSize: compact ? '11px' : '13px',
-          fontStyle: 'bold',
-          color: VISUAL_TEXT.muted,
-        })
-        .setOrigin(0.5)
-        .setResolution(2)
-        .setInteractive({ useHandCursor: true })
-        .on('pointerup', () => {
-          page = id;
-          Sfx.play('click');
-          render();
-        });
-      const underline = this.add
-        .rectangle(x, tabY + (compact ? 13 : 14), Math.min(88, Math.max(52, tabText.width + 14)), 3, VISUAL.warning, 1)
-        .setVisible(false);
-      tabs.push({ id, label, x, text: tabText, underline });
-      overlay.add([tabText, underline]);
-    }
-
-    // The internal dock of the meta surfaces: Задачи дня · Кодекс · Коллекция.
-    // Рейтинг is a top-level destination and is deliberately not part of it.
-    const dock = createMetaDock(this, overlay, {
-      x: W / 2,
-      y: top + panelH - 34,
-      width: panelW - 32,
-      active: 'codex',
-      compact,
-      onSelect: (target) => {
-        if (target === 'codex') return;
-        dismiss();
-        this.openMetaSurface(target);
-      },
-    });
-    dock.setActive('codex');
-    PlatformBridge.setBackHandler(dismiss);
-
-    render();
+    if (this.codexOverlay || this.socialHub || this.questBoard || this.collectionBoard || this.labPanel || this.skinGallery) return;
+    this.codexOverlay = showCodexBoard(this, () => { this.codexOverlay = null; },
+      target => this.openMetaSurface(target), this.keyboard ?? undefined);
   }
 
   private onResize(): void {

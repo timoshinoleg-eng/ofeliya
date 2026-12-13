@@ -21,7 +21,7 @@ import { EVOLUTION_NAMES, type UpgradeDef } from './UpgradeSystem';
  * - multi-stat cards list values in the same order the card name mentions
  *   them («+30% урон · +8% радиус» → «26 → 33,8 · 150 → 162»);
  * - the evolution tag, when the card has an evolutionHint, is appended as
- *   « · → <NAME>» with the name taken from EVOLUTION_NAMES, never invented.
+ *   « · Путь: <NAME>» with the name taken from EVOLUTION_NAMES, never invented.
  * - evolution/legendary ceremony cards and unknown ids return null: they
  *   have no stack stat to compare.
  */
@@ -68,7 +68,7 @@ const READERS: Record<string, StatReader[]> = {
   dmg: [stat('Урон снарядов', (s) => fmt1(s.bulletDamage))],
   rate: [stat('Выстрелов в секунду', (s) => fmt2(1000 / s.fireInterval))],
   multi: [stat('Снаряды в залпе', (s) => fmtInt(s.stage.projectiles))],
-  pierce: [stat('Пробитие целей', (s) => fmtInt(s.stage.pierce))],
+  pierce: [stat('Пробитие целей', (s) => fmtInt(s.bulletPierce))],
   speed: [stat('Скорость', (s) => fmt1(PLAYER.speed * s.stage.speedMul))],
   hp: [stat('Макс. прочность', (s) => fmtInt(s.stage.maxHp))],
   magnet: [stat('Радиус подбора РНК', (s) => fmt1(s.magnetRadius))],
@@ -83,7 +83,7 @@ const READERS: Record<string, StatReader[]> = {
     stat('Радиус взрыва', (s) => fmt1(s.hostLysisRadius)),
   ],
   factory: [
-    stat('РНК с клетки', (s) => fmtInt(s.hostLysisRna)),
+    stat('РНК из клетки', (s) => fmtInt(s.hostLysisRna)),
     stat('Урон взрыва', (s) => fmt1(s.hostLysisDamage)),
   ],
   regen: [stat('Регенерация', (s) => fmt1(s.stage.regen))],
@@ -105,13 +105,13 @@ export function getUpgradeBeforeAfter(s: RunState, def: UpgradeDef): BeforeAfter
 
 /**
  * The segment appended to the card's effect line, e.g.
- * «10 → 12,5 · → ГИПЕРШИП» or «26 → 33,8 · 150 → 162» (no hint).
+ * «10 → 12,5 · Путь: ГИПЕРШИП» or «26 → 33,8 · 150 → 162» (no hint).
  * Returns null when the card has nothing to compare.
  */
 export function formatUpgradeEffectSuffix(s: RunState, def: UpgradeDef): string | null {
   const lines = getUpgradeBeforeAfter(s, def);
   if (!lines) return null;
   const values = lines.map((l) => `${l.before} → ${l.after}`).join(' · ');
-  if (def.evolutionHint) return `${values} · → ${EVOLUTION_NAMES[def.evolutionHint]}`;
+  if (def.evolutionHint && !s.hasEvolution(def.evolutionHint)) return `${values} · Путь: ${EVOLUTION_NAMES[def.evolutionHint]}`;
   return values;
 }

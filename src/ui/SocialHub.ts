@@ -31,8 +31,8 @@ function platformLabel(value: string): string {
 
 function relationLabel(value: FriendSnapshot['relation']): string {
   if (value === 'both') return 'ВЗАИМНО';
-  if (value === 'inviter') return 'ВАС ПРИГЛАСИЛИ';
-  return 'ВЫ ПРИГЛАСИЛИ';
+  if (value === 'inviter') return 'ТЕБЯ ПРИГЛАСИЛИ';
+  return 'ТВОЁ ПРИГЛАШЕНИЕ';
 }
 
 /**
@@ -217,7 +217,7 @@ export class SocialHub {
     const width = this.panelW - 34;
     const todayY = this.panelTop + 70;
     this.sectionTitle(todayY, 'ЗАБЕГ ДНЯ', 'ofeliya-social-today-title');
-    this.addText(left, todayY + 22, 'ЗАГРУЗКА ЛИЧНОГО РЕЗУЛЬТАТА…', 11, VISUAL_TEXT.muted, 'left', width);
+    this.addText(left, todayY + 22, 'ЗАГРУЗКА РЕЗУЛЬТАТА…', 11, VISUAL_TEXT.muted, 'left', width);
     this.addDailyButton(todayY + 74, true);
 
     const seasonY = todayY + 136;
@@ -226,7 +226,7 @@ export class SocialHub {
 
     const friendsY = seasonY + 136;
     this.sectionTitle(friendsY, 'ДРУЗЬЯ', 'ofeliya-social-friends-title');
-    this.addText(left, friendsY + 22, 'ЗАГРУЗКА СВЯЗЕЙ…', 11, VISUAL_TEXT.muted, 'left', width);
+    this.addText(left, friendsY + 22, 'ЗАГРУЗКА СПИСКА ДРУЗЕЙ…', 11, VISUAL_TEXT.muted, 'left', width);
     this.syncViewport(friendsY + 124);
   }
 
@@ -257,7 +257,7 @@ export class SocialHub {
   } {
     if (loadingView || this.dailyLaunchStatus === 'loading') {
       return {
-        label: 'ПОЛУЧАЕМ ЗАБЕГ ДНЯ…',
+        label: 'ЗАГРУЗКА ЗАБЕГА ДНЯ…',
         enabled: false,
         color: VISUAL_TEXT.muted,
         fill: VISUAL.panelRaised,
@@ -266,7 +266,7 @@ export class SocialHub {
     }
     if (!this.canLaunchDaily() || this.dailyLaunchStatus === 'unavailable') {
       return {
-        label: 'НУЖЕН ВХОД ЧЕРЕЗ MAX ИЛИ TG',
+        label: 'ОТКРОЙ ИГРУ В MAX ИЛИ TELEGRAM',
         enabled: false,
         color: VISUAL_TEXT.muted,
         fill: VISUAL.panelRaised,
@@ -284,7 +284,7 @@ export class SocialHub {
     }
     if (this.dailyLaunchStatus === 'incompatible') {
       return {
-        label: 'ОБНОВИТЕ ИГРУ И ПОВТОРИТЕ',
+        label: 'ОБНОВИ ИГРУ И ПОВТОРИ',
         enabled: false,
         color: VISUAL_TEXT.danger,
         fill: VISUAL.panelRaised,
@@ -465,7 +465,7 @@ export class SocialHub {
         this.channelLine(
           detail.status.daily,
           META_COPY.dailyEmpty,
-          'ЛИЧНЫЙ РЕЗУЛЬТАТ ДОСТУПЕН ПОСЛЕ ВХОДА ЧЕРЕЗ MAX ИЛИ Telegram'
+          'ЧТОБЫ УВИДЕТЬ СВОЙ РЕЗУЛЬТАТ, ОТКРОЙ ИГРУ В MAX ИЛИ TELEGRAM'
         );
     }
     this.addText(left, todayY + 22, dailyLine, bodySize, dailyError ? VISUAL_TEXT.danger : VISUAL_TEXT.ivory, 'left', width, 'ofeliya-social-today-status');
@@ -510,7 +510,7 @@ export class SocialHub {
       this.addText(
         left,
         friendsY + 22,
-        'ДРУЗЬЯ ДОСТУПНЫ ПОСЛЕ ВХОДА ЧЕРЕЗ MAX ИЛИ Telegram',
+        'ЧТОБЫ УВИДЕТЬ ДРУЗЕЙ, ОТКРОЙ ИГРУ В MAX ИЛИ TELEGRAM',
         bodySize,
         VISUAL_TEXT.muted,
         'left',
@@ -565,7 +565,7 @@ export class SocialHub {
     const invite = (): void => {
       this.platform.haptic('light');
       void this.platform.shareResult(buildInviteText()).then((ok) => {
-        if (!ok && !this.closed) this.addText(W / 2, y + 30, 'Нативный шаринг недоступен в этом клиенте', 11, VISUAL_TEXT.muted);
+        if (!ok && !this.closed) this.addText(W / 2, y + 30, 'Здесь нельзя поделиться ссылкой', 11, VISUAL_TEXT.muted);
       });
     };
     bg.setInteractive({ useHandCursor: true });
