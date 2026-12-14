@@ -3327,7 +3327,7 @@ export class GameScene extends Phaser.Scene {
       .rectangle(W / 2, panelY, panelW, 86, 0x12070c, 0.68)
       .setStrokeStyle(1, COLORS.magenta, 0.18);
     const title = this.add
-      .text(W / 2, H * 0.275, IDENTITY.copy.introTitle, {
+      .text(W / 2, panelY - 10, IDENTITY.copy.introTitle, {
         fontFamily: FONT,
         fontSize: W < 370 ? '14px' : '16px',
         fontStyle: 'bold',
@@ -3340,7 +3340,7 @@ export class GameScene extends Phaser.Scene {
       .setResolution(2)
       .setShadow(0, 0, 'rgba(255,79,181,0.34)', 8, true, true);
     const sub = this.add
-      .text(W / 2, H * 0.275 + 45, IDENTITY.copy.introSub, {
+      .text(W / 2, panelY + 22, IDENTITY.copy.introSub, {
         fontFamily: FONT,
         fontSize: W < 370 ? '10px' : '11px',
         color: '#d9b7c5',
