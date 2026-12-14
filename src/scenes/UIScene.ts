@@ -1452,14 +1452,14 @@ export class UIScene extends Phaser.Scene {
     if (!this.onboardingContainer) {
       const panelW = Math.min(W - 28, 380);
       const panel = this.add
-        .rectangle(0, 0, panelW, 64, 0x071410, 0.88)
+        .rectangle(0, 0, panelW, 76, 0x071410, 0.88)
         .setStrokeStyle(1, COLORS.green, 0.68);
       const title = this.add
-        .text(0, -18, '', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#ff8fd0', align: 'center' })
+        .text(0, -25, '', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#ff8fd0', align: 'center' })
         .setOrigin(0.5)
         .setResolution(2);
       const body = this.add
-        .text(0, 6, '', {
+        .text(0, 0, '', {
           fontFamily: UI_FONT,
           fontSize: W < 370 ? '11px' : '12px',
           color: '#eafff1',
@@ -1469,7 +1469,7 @@ export class UIScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setResolution(2);
       const skip = this.add
-        .text(0, 24, 'Пропустить', {
+        .text(0, 26, 'Пропустить', {
           fontFamily: UI_FONT,
           fontSize: '10px',
           color: '#5a6480',

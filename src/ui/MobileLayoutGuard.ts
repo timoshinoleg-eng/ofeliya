@@ -111,30 +111,16 @@ function guardMenu(scene: Phaser.Scene): void {
 
   // The navigation grid and the audio switches own a fixed box each: their labels
   // are fitted to that box, never to the viewport.
-  for (const nav of MENU_NAV_ANCHORS) {
-    const plate = scene.children.list.find((obj) => obj.name === nav);
-    const width = plate && 'width' in plate ? (plate as Phaser.GameObjects.Rectangle).width : 0;
-    const cellLabel = texts.find(
-      (text) => Math.abs(text.x - ((plate as Phaser.GameObjects.Rectangle)?.x ?? 0)) < 1
-    );
-    if (cellLabel && width > 0) fitToWidth(cellLabel, width - 12, 0.72);
-  }
-  for (const audio of MENU_AUDIO_ANCHORS) {
-    const plate = scene.children.list.find((obj) => obj.name === audio);
-    const width = plate && 'width' in plate ? (plate as Phaser.GameObjects.Rectangle).width : 0;
-    const cellLabel = texts.find(
-      (text) => Math.abs(text.x - ((plate as Phaser.GameObjects.Rectangle)?.x ?? 0)) < 1
-    );
-    if (cellLabel && width > 0) fitToWidth(cellLabel, width - 12, 0.72);
-  }
-  for (const other of MENU_OTHER_ANCHORS) {
-    const plate = scene.children.list.find((obj) => obj.name === other);
-    const width = plate && 'width' in plate ? (plate as Phaser.GameObjects.Rectangle).width : 0;
-    if (width > 0) {
-      const ownLabel = texts.find(
-        (text) => Math.abs(text.x - ((plate as Phaser.GameObjects.Rectangle)?.x ?? 0)) < 1
-      );
-      if (ownLabel) fitToWidth(ownLabel, width - 16, 0.68);
+  // Consecutive rows share columns with one another and with the title.
+  // Match the row as well as the column, including a primary button's two lines.
+  for (const name of [...MENU_NAV_ANCHORS, ...MENU_AUDIO_ANCHORS, ...MENU_OTHER_ANCHORS]) {
+    const plate = scene.children.list.find((item) => item.name === name) as Phaser.GameObjects.Rectangle | undefined;
+    if (!plate) continue;
+    const other = MENU_OTHER_ANCHORS.some((key) => key === name);
+    for (const label of texts) {
+      if (Math.abs(label.x - plate.x) < 1 && Math.abs(label.y - plate.y) < plate.height / 2) {
+        fitToWidth(label, plate.displayWidth - (other ? 16 : 12), other ? 0.68 : 0.72);
+      }
     }
   }
 }
