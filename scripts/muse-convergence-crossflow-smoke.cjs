@@ -426,6 +426,9 @@ const mark = (name, value, kind = 'real') => {
         state = await modalState();
         if (!state.modal) break;
       }
+      if (await page.evaluate(() => Boolean(window.__game.scene.getScene('UI').mutationResumeHint))) {
+        await page.touchscreen.tap(90, 510);
+      }
       const final = await modalState();
       if (final.modal) {
         const pointer = await page.evaluate(() => {

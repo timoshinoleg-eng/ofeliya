@@ -173,6 +173,9 @@ function assert(condition, message) {
           const game = window.__game;
           const gs = game.scene.getScene('Game');
           const ui = game.scene.getScene('UI');
+          if (ui?.mutationResumeHint) {
+            return { click: { x: ui.scale.width / 4, y: ui.scale.height * 0.85 } };
+          }
           if (gs.awaitingChoice && ui && ui.modalOpen) {
             const card = ui.modal?.list.find(
               (object) => Array.isArray(object.list) && object.list.some((child) => child.input?.enabled)

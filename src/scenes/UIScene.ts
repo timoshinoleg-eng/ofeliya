@@ -176,6 +176,7 @@ export class UIScene extends Phaser.Scene {
   private transitionOverlay: Phaser.GameObjects.Container | null = null;
   private pauseOverlay: Phaser.GameObjects.Container | null = null;
   private manualPaused = false;
+  private mutationResumeHint: Phaser.GameObjects.Text | null = null;
   private modalOpen = false;
   private pendingBossReveal: PendingBossReveal | null = null;
   private activeBossReveals = 0;
@@ -382,6 +383,9 @@ export class UIScene extends Phaser.Scene {
     const controlMode =
       (this.registry.get('controlMode') as ControlMode | undefined) ?? readControlMode();
     this.registry.set('controlMode', controlMode);
+    // Run before the sticks: the very same new press must also begin movement.
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, this.onMutationPointer, this);
+    window.addEventListener('keydown', this.onMutationKey, true);
     this.joystick = null;
     this.twinStick = null;
     this.dualMove = null;
@@ -397,6 +401,9 @@ export class UIScene extends Phaser.Scene {
     this.scale.on('resize', this.onUiResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.onUiResize, this);
+      this.input.off(Phaser.Input.Events.POINTER_DOWN, this.onMutationPointer, this);
+      window.removeEventListener('keydown', this.onMutationKey, true);
+      this.mutationResumeHint = null;
       this.rnaPickupTimer = null;
       this.contextHintTimer = null;
       this.contextHintKey = null;
@@ -1329,6 +1336,7 @@ export class UIScene extends Phaser.Scene {
     this.comboText.setPosition(HUD.row.comboX, HUD.row.comboY).setFontSize(HUD.type.combo);
     this.lastCombo = 0; // Refit an unchanged combo after orientation/viewport changes.
     this.contextHintContainer?.setPosition(W / 2, 116);
+    this.mutationResumeHint?.setPosition(W / 2, 116);
     this.contextHintPanel?.setSize(Math.min(W - 28, 360), 34);
     this.contextHintText
       ?.setFontSize(W < 370 ? 11 : 12)
@@ -1448,7 +1456,7 @@ export class UIScene extends Phaser.Scene {
     const copy = ONBOARDING_COPY[step.id];
     const W = this.scale.width;
     const hidden =
-      Boolean(this.gs?.notificationRegion.occupied) || this.contextHintKey !== null || this.pendingContextHints.length > 0 || this.overShown || this.modalOpen || this.isBossPresentationActive();
+      Boolean(this.gs?.notificationRegion.occupied) || this.contextHintKey !== null || this.pendingContextHints.length > 0 || this.overShown || this.modalOpen || Boolean(this.mutationResumeHint) || this.isBossPresentationActive();
     if (!this.onboardingContainer) {
       const panelW = Math.min(W - 28, 380);
       const panel = this.add
@@ -1930,9 +1938,7 @@ export class UIScene extends Phaser.Scene {
           this.modalOpen = false;
           this.showLevelUp();
         } else {
-          this.hideModal();
-          this.flushContextHint();
-          this.scene.resume('Game');
+          this.waitForMutationInput();
         }
       });
       bg.on('pointerover', () => drawSpecimenSurface(membrane, cw, ch, { accent, fill: VISUAL.panelRaised }));
@@ -2171,11 +2177,7 @@ export class UIScene extends Phaser.Scene {
           this.uiBlocked = false;
           (this.fanfare as TintableEmitter).setParticleTint?.(COLORS.cyan);
           if (moreChoices) this.showLevelUp();
-          else {
-            this.flushPendingBossReveal();
-            this.flushContextHint();
-            this.scene.resume('Game');
-          }
+          else this.waitForMutationInput();
         },
       });
     };
@@ -2289,17 +2291,58 @@ export class UIScene extends Phaser.Scene {
           this.uiBlocked = false;
           (this.fanfare as TintableEmitter).setParticleTint?.(COLORS.cyan);
           if (moreChoices) this.showLevelUp();
-          else {
-            this.flushPendingBossReveal();
-            this.flushContextHint();
-            this.scene.resume('Game');
-          }
+          else this.waitForMutationInput();
         },
       });
     });
   }
 
+  private waitForMutationInput(): void {
+    this.hideModal();
+    this.uiBlocked = true;
+    const message = this.dualMove ? 'Коснись стика или нажми стрелку'
+      : 'Коснись поля или нажми стрелку';
+    this.mutationResumeHint = this.add.text(this.scale.width / 2, 116, message, {
+      fontFamily: UI_FONT, fontSize: '12px', fontStyle: '700', color: VISUAL_TEXT.ivory,
+      backgroundColor: '#071410', padding: { x: 10, y: 7 },
+    }).setOrigin(0.5).setResolution(2).setDepth(DEPTH + 8).setName('ofeliya-mutation-resume');
+  }
+
+  private onMutationPointer(pointer: Phaser.Input.Pointer, targets: Phaser.GameObjects.GameObject[]): void {
+    if (!this.mutationResumeHint || targets.length || !pointer.isDown) return;
+    // Match the existing stick zones; never mistake the HUD or a card release for input.
+    const h = this.scale.height;
+    if (this.dualMove ? pointer.y < h * 0.76 : pointer.y <= Math.max(104, h * 0.135)) return;
+    this.resumeMutation();
+  }
+
+  private readonly onMutationKey = (event: KeyboardEvent): void => {
+    if (!this.mutationResumeHint || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+        event.isComposing || event.defaultPrevented || !this.scene.isActive()) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,button,[contenteditable]')) return;
+    if (/^(?:Arrow(?:Up|Down|Left|Right)|Key[WASD]|Space|Enter)$/.test(event.code)) this.resumeMutation();
+  };
+
+  private resumeMutation(): void {
+    const gs = this.gs;
+    if (!this.mutationResumeHint || !gs || gs.awaitingChoice || this.manualPaused || this.modalOpen ||
+        this.transitionOverlay || this.isBossPresentationActive() || this.overShown ||
+        document.hidden || !this.scene.isPaused('Game')) return;
+    this.mutationResumeHint.destroy();
+    this.mutationResumeHint = null;
+    this.uiBlocked = false;
+    // Both scene clocks receive Phaser's absolute frame time. While Game was paused
+    // only UI advanced. Rebase an existing hit window before the first Arcade step.
+    const remaining = gs.player.hurtUntil - gs.time.now;
+    if (remaining > 0) gs.player.hurtUntil = this.time.now + remaining;
+    // Synchronous so the keyboard plugin can receive this same keydown.
+    this.game.scene.resume('Game');
+    this.flushContextHint();
+  }
+
   private hideModal(): void {
+    this.mutationResumeHint?.destroy();
+    this.mutationResumeHint = null;
     this.modal?.destroy();
     this.modal = null;
     this.modalViewport = null;
