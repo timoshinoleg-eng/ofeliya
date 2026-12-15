@@ -1584,26 +1584,35 @@ export class GameScene extends Phaser.Scene {
         ? getLegendaryDefinition(def.legendaryId).archetype
         : def.evolutionId ?? def.family,
     });
-    if (def.kind === 'evolution' && def.evolutionId) {
-      this.pendingEvolutionCeremony = def.evolutionId;
+    const evolution = def.kind === 'evolution' ? def.evolutionId : undefined;
+    const legendary = def.kind === 'legendary' ? def.legendaryId : undefined;
+    if (!evolution && !legendary) this.runState.bump(id);
+    if (legendary === 'zero-point') this.zeroPointNextAt = this.time.now + 12_000;
+    if (rewardChoice) this.legendaryRewardPending = false;
+    if (this.queuedLevels === 0) {
+      this.awaitingChoice = false;
+      this.pendingChoices = [];
+      // Commit only a complete choice chain. The ceremony pauses the game
+      // before the next frame; pagehide during its hit-stop cannot save.
+      this.saveCheckpointNow();
+    }
+    if (evolution) {
+      this.pendingEvolutionCeremony = evolution;
       this.syncPlayerMutationSilhouette();
       this.atmosphere.pulse(COLORS.gold, 0.3);
-    } else if (def.kind === 'legendary' && def.legendaryId) {
-      this.pendingLegendaryCeremony = def.legendaryId;
+    } else if (legendary) {
+      this.pendingLegendaryCeremony = legendary;
       this.vfx.legendary(this.player.x, this.player.y, COLORS.gold);
       this.atmosphere.pulse(COLORS.gold, 0.34);
       const decision = this.impact.request('legendary_pick', this.time.now);
       if (decision.allowCameraShake) this.shake(180, 0.004, true);
       this.hitStop(decision.hitStopMs);
-      if (def.legendaryId === 'zero-point') this.zeroPointNextAt = this.time.now + 12_000;
     } else {
-      this.runState.bump(id);
       impactZoom(this, { enabled: clientFlags().juice.enhanced, qualityScale: this.runtimeQuality?.profile.particleScale ?? 0 });
     }
     this.captureAchievements(false, false);
     Sfx.play('click');
     PlatformBridge.notify('success');
-    if (rewardChoice) this.legendaryRewardPending = false;
     if (this.queuedLevels > 0) {
       this.queuedLevels -= 1;
       this.pendingChoices = rollRunChoices(
@@ -1613,8 +1622,6 @@ export class GameScene extends Phaser.Scene {
       );
       return true;
     }
-    this.awaitingChoice = false;
-    this.pendingChoices = [];
     return false;
   }
 
